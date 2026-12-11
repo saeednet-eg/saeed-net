@@ -358,7 +358,15 @@ def clean_url(raw):
         raise ValueError("اللينك مش صح. الصق لينك الفيديو كامل.")
     if blocked_host(host):
         raise ValueError("اللينك ده مش مسموح.")
-    return tidy_link(resolve_short(url))
+    short_host = (urlsplit(url).netloc or "").lower().split(":")[0]
+    was_short = any(short_host == h or short_host.endswith("." + h) for h in SHORT_HOSTS)
+    resolved = resolve_short(url)
+    if was_short:
+        after = (urlsplit(resolved).netloc or "").lower().split(":")[0]
+        if any(after == h or after.endswith("." + h) for h in SHORT_HOSTS):
+            # it never turned into a real video address: the share link is dead
+            raise ValueError("اللينك المختصر ده مش شغال. افتحه في المتصفح الأول، وبعدين انسخ اللينك الكامل.")
+    return tidy_link(resolved)
 
 
 def blocked_host(host):
