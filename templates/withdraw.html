@@ -67,6 +67,7 @@
   {% if msg == 'min' %}<div class="msg bad">أقل مبلغ للسحب {{ st.min }} نقطة ({{ st.min_egp }} جنيه).</div>{% endif %}
   {% if msg == 'short' %}<div class="msg bad">النقاط اللي عندك أقل من المبلغ المطلوب.</div>{% endif %}
   {% if msg == 'pending' %}<div class="msg bad">عندك طلب سحب مفتوح. استنى لما يتحوّل الأول.</div>{% endif %}
+  {% if msg == 'wallet_used' %}<div class="msg bad">رقم المحفظة ده مربوط بحساب تاني. كل محفظة لحساب واحد بس.</div>{% endif %}
   {% if msg == 'wallet' %}<div class="msg bad">رقم المحفظة مش صح، اكتبه من غير مسافات (أرقام أو حساب إنستاباي).</div>{% endif %}
   {% if msg == 'method' %}<div class="msg bad">اختار طريقة التحويل.</div>{% endif %}
   {% if msg == 'amount' %}<div class="msg bad">اكتب عدد نقاط صحيح.</div>{% endif %}

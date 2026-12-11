@@ -113,6 +113,12 @@
   </div>
 
   <div class="card">
+    <h2>مراجعة التسجيلات ({{ stats.review }})</h2>
+    <div class="meta">حسابات اتسجلت من نفس الـIP أكتر من مرتين. مفيش حاجة اتقفلت، بس نقاط الدعوة مستنية قرارك.</div>
+    <a class="btn" href="/admin/review" style="text-decoration:none">افتح قائمة المراجعة</a>
+  </div>
+
+  <div class="card">
     <h2>طلبات السحب ({{ stats.pending }})</h2>
     <div class="meta">مستحق تحويله: <b>{{ '%g' % stats.pending_egp }} جنيه</b> · اتحوّل قبل كده: {{ '%g' % stats.paid_egp }} جنيه</div>
     <a class="btn" href="/admin/withdrawals" style="text-decoration:none">افتح طلبات السحب</a>
@@ -130,6 +136,7 @@
         <div class="uname">{{ u.username }}
           {% if u.is_admin %}<span class="tag admin">مالك</span>{% endif %}
           {% if u.disabled %}<span class="tag off">متوقف</span>{% endif %}
+          {% if u.flagged == 1 %}<span class="tag">مراجعة</span>{% endif %}
         </div>
         <div class="meta">اتعمل {{ u.when }} · {{ u.downloads }} تحميل · آخر تحميل {{ u.last }}</div>
         <div class="meta">كود: <b dir="ltr">{{ u.code or '—' }}</b> · {{ u.points }} نقطة · دعا {{ u.invited }} · شكله: {{ u.look }}</div>

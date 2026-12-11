@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>{{ app_name }} — مراجعة التسجيلات</title>
+<style>
+  :root{--bg:#000;--card:#0a0a0a;--card2:#111;--line:#171717;--txt:#fff;--muted:#8b8b8b;--dim:#6f6f6f;--accent:#c9f24d;--accent-d:#b6dd42;--danger:#ff6b6b;--radius:10px}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--txt);min-height:100vh;font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+       font-size:16px;line-height:1.6;padding:16px 12px 40px;display:flex;flex-direction:column;align-items:center}
+  .wrap{width:100%;max-width:720px}
+  header{display:flex;align-items:center;gap:10px;margin:4px 0 14px}
+  .logo{width:38px;height:38px;border-radius:10px;flex:0 0 auto;display:block}
+  h1{font-size:19px;margin:0;font-weight:800}
+  .sub{color:var(--muted);font-size:12.5px;margin:0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:15px;margin-bottom:13px}
+  .req{border:1px solid var(--line);border-radius:13px;padding:12px;margin-bottom:11px;background:var(--card2)}
+  .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+  .who{font-weight:800}
+  .kv{color:var(--muted);font-size:13px;margin-top:4px}
+  .kv b{color:#fff}
+  .ip{font-family:ui-monospace,Menlo,monospace;direction:ltr;display:inline-block;color:#fff}
+  .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .mini{border:1px solid var(--line);background:var(--card);color:var(--txt);border-radius:10px;
+        padding:8px 12px;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer}
+  .mini.ok{background:var(--accent);color:#0a0a0a;border:none;font-weight:800}
+  .mini.danger{color:#ffb3b3;border-color:rgba(255,107,107,.4)}
+  .tag{font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:#d9f78a;border-color:rgba(201,242,77,.45);background:rgba(201,242,77,.10)}
+  .foot{color:var(--dim);font-size:11.5px;text-align:center;margin-top:6px}
+  a.back{font-size:13px;color:#9a9a9a;text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:7px 12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/logo.svg" alt="{{ app_name }}">
+    <div style="flex:1">
+      <h1>مراجعة التسجيلات</h1>
+      <p class="sub">{{ me.username }} · حسابات من نفس الـIP</p>
+    </div>
+    <a class="back" href="/admin">اللوحة</a>
+  </header>
+
+  <div class="card">
+    <div class="kv">الحسابات دي اتسجلت من نفس الـIP أكتر من مرتين، فمش بنحوّل نقاط الدعوة لحد ما تقرر. الحساب نفسه شغال عادي.</div>
+    <div class="kv" style="margin-top:8px">لو قبلت: صاحب كود الدعوة ياخد {{ per }} نقطة. لو رفضت: مفيش نقاط والحساب بيتوقف.</div>
+  </div>
+
+  {% for r in rows %}
+  <div class="req">
+    <div class="top">
+      <div>
+        <div class="who">{{ r.username }}</div>
+        <div class="kv">اتعمل {{ r.when }}</div>
+        <div class="kv">الـIP: <span class="ip">{{ r.signup_ip or '—' }}</span> · {{ r.same_ip }} حساب من نفس الـIP</div>
+        <div class="kv">دعوة من: <b>{{ r.inviter or 'مفيش' }}</b></div>
+        {% if r.flag_note %}<div class="kv">السبب: {{ r.flag_note }}</div>{% endif %}
+      </div>
+      <span class="tag">مستني مراجعة</span>
+    </div>
+    <div class="acts">
+      <form method="post" action="/admin/review" style="margin:0">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="user_id" value="{{ r.id }}">
+        <input type="hidden" name="action" value="release">
+        <button class="mini ok" type="submit">اقبل — حوّل النقاط</button>
+      </form>
+      <form method="post" action="/admin/review" style="margin:0">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="user_id" value="{{ r.id }}">
+        <input type="hidden" name="action" value="reject">
+        <button class="mini danger" type="submit">ارفض — وقّف الحساب</button>
+      </form>
+    </div>
+  </div>
+  {% else %}
+  <div class="card" style="color:var(--muted);font-size:14px">مفيش حسابات مستنية مراجعة.</div>
+  {% endfor %}
+
+  <p class="foot">الحسابات العادية مش بتتحجز: أول حسابين من أي IP بيدخلوا على طول.</p>
+</div>
+</body>
+</html>

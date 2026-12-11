@@ -107,7 +107,9 @@ def init():
             pass
     # invites and the points shop
     for col, kind in (("invite_code", "TEXT"), ("points", "INTEGER DEFAULT 0"),
-                      ("invited_by", "INTEGER"), ("active_theme", "TEXT")):
+                      ("invited_by", "INTEGER"), ("active_theme", "TEXT"),
+                      ("signup_ip", "TEXT"), ("flagged", "INTEGER DEFAULT 0"),
+                      ("flag_note", "TEXT"), ("invite_paid", "INTEGER DEFAULT 0")):
         try:
             run(f"ALTER TABLE users ADD COLUMN {col} {kind}")
         except Exception:  # noqa: BLE001 - the column is already there
@@ -154,16 +156,58 @@ class NameTaken(Exception):
     pass
 
 
-def create_user(username, password):
+def create_user(username, password, signup_ip=""):
     username = username.strip().lower()
     try:
-        run("INSERT INTO users (username, pw, created_at) VALUES (%s, %s, %s)",
-            (username, hash_password(password), now()))
+        run("INSERT INTO users (username, pw, created_at, signup_ip) VALUES (%s, %s, %s, %s)",
+            (username, hash_password(password), now(), (signup_ip or "")[:64]))
     except Exception as exc:  # unique violation differs per driver
         if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
             raise NameTaken() from exc
         raise
     return find_user(username)
+
+
+def signups_from_ip(ip, exclude_user_id=0):
+    if not ip:
+        return 0
+    row = run("SELECT COUNT(*) AS n FROM users WHERE signup_ip = %s AND id <> %s",
+              (ip, int(exclude_user_id or 0)), fetch="one") or {}
+    return int(row.get("n") or 0)
+
+
+def ip_needs_review(ip, limit=2):
+    """True once an IP has more than `limit` accounts: the next one goes to review."""
+    return signups_from_ip(ip) >= int(limit)
+
+
+def set_flag(user_id, flag, note=""):
+    run("UPDATE users SET flagged = %s, flag_note = %s WHERE id = %s",
+        (int(flag), (note or "")[:200], user_id))
+
+
+def flagged_users(limit=200):
+    return run("SELECT u.id, u.username, u.created_at, u.signup_ip, u.invited_by, "
+               "i.username AS inviter, COALESCE(u.flag_note,'') AS flag_note, "
+               "(SELECT COUNT(*) FROM users s WHERE s.signup_ip = u.signup_ip) AS same_ip "
+               "FROM users u LEFT JOIN users i ON i.id = u.invited_by "
+               "WHERE COALESCE(u.flagged,0) = 1 ORDER BY u.id DESC LIMIT %s",
+               (limit,), fetch="all")
+
+
+def flagged_count():
+    row = run("SELECT COUNT(*) AS n FROM users WHERE COALESCE(flagged,0) = 1",
+              fetch="one") or {}
+    return int(row.get("n") or 0)
+
+
+def wallet_owner(wallet):
+    """Which account already used this wallet number, if any."""
+    w = (wallet or "").strip()
+    if not w:
+        return None
+    return run("SELECT user_id FROM withdrawals WHERE wallet = %s ORDER BY id ASC LIMIT 1",
+               (w,), fetch="one")
 
 
 def find_user(username):
@@ -240,12 +284,12 @@ def user_by_id(user_id):
 
 def list_users(search="", limit=200):
     base = ("SELECT u.id, u.username, u.is_admin, u.disabled, u.created_at, u.invite_code, "
-            "COALESCE(u.points,0) AS points, u.active_theme, "
+            "COALESCE(u.points,0) AS points, u.active_theme, COALESCE(u.flagged,0) AS flagged, "
             "(SELECT COUNT(*) FROM users i WHERE i.invited_by = u.id) AS invited, "
             "COUNT(h.id) AS downloads, MAX(h.created_at) AS last_download "
             "FROM users u LEFT JOIN history h ON h.user_id = u.id ")
     group = ("GROUP BY u.id, u.username, u.is_admin, u.disabled, u.created_at, "
-             "u.invite_code, u.points, u.active_theme ")
+             "u.invite_code, u.points, u.active_theme, u.flagged ")
     if search:
         sql = base + "WHERE u.username LIKE %s " + group + "ORDER BY u.id DESC LIMIT %s"
         return run(sql, ("%" + search.lower() + "%", limit), fetch="all")
@@ -310,19 +354,36 @@ def invite_points():
         return 10
 
 
-def attribute_invite(new_user_id, inviter_id):
-    """Record who invited this account and pay the inviter. Returns points paid."""
+def attribute_invite(new_user_id, inviter_id, pay=True):
+    """Record who invited this account. Pay the inviter unless the signup is under review."""
     if not new_user_id or not inviter_id or int(new_user_id) == int(inviter_id):
         return 0
-    row = run("SELECT COALESCE(invited_by,0) AS invited_by FROM users WHERE id = %s",
-              (new_user_id,), fetch="one")
+    row = run("SELECT COALESCE(invited_by,0) AS invited_by, COALESCE(invite_paid,0) AS paid "
+              "FROM users WHERE id = %s", (new_user_id,), fetch="one")
     if not row or int(row.get("invited_by") or 0):
         return 0
-    pts = invite_points()
     run("UPDATE users SET invited_by = %s WHERE id = %s", (inviter_id, new_user_id))
+    if not pay:
+        return 0
+    pts = invite_points()
     if pts:
         run("UPDATE users SET points = COALESCE(points,0) + %s WHERE id = %s",
             (pts, inviter_id))
+    run("UPDATE users SET invite_paid = 1 WHERE id = %s", (new_user_id,))
+    return pts
+
+
+def pay_pending_invite(user_id):
+    """Owner released a flagged signup: pay the inviter now, once."""
+    row = run("SELECT invited_by, COALESCE(invite_paid,0) AS paid FROM users WHERE id = %s",
+              (user_id,), fetch="one") or {}
+    inviter = int(row.get("invited_by") or 0)
+    if not inviter or int(row.get("paid") or 0):
+        return 0
+    pts = invite_points()
+    if pts:
+        run("UPDATE users SET points = COALESCE(points,0) + %s WHERE id = %s", (pts, inviter))
+    run("UPDATE users SET invite_paid = 1 WHERE id = %s", (user_id,))
     return pts
 
 
@@ -465,6 +526,9 @@ def request_withdrawal(user_id, points, method, wallet, min_points=None):
         return False, "short", have
     if pending_withdrawal(user_id):
         return False, "pending", have
+    owner = wallet_owner(wallet)
+    if owner and int(owner.get("user_id") or 0) != int(user_id):
+        return False, "wallet_used", have
     egp = points_to_egp(points)
     run("UPDATE users SET points = COALESCE(points,0) - %s WHERE id = %s", (points, user_id))
     run("INSERT INTO withdrawals (user_id, points, egp, method, wallet, status, created_at) "

@@ -666,6 +666,12 @@ def login_post():
     return set_session_cookie(make_response(redirect(dest)), token)
 
 
+def client_ip():
+    """The visitor's IP as the proxy reports it, for signup review only."""
+    fwd = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    return fwd or (request.remote_addr or "")
+
+
 @app.get("/signup")
 def signup_page():
     if current_user():
@@ -693,14 +699,20 @@ def signup_post():
     if store.get_setting("signups", "on") != "on":
         return auth_page("signup", "التسجيل متوقف دلوقتي. جرّب بعدين.", username, status=403)
     try:
-        user = store.create_user(username, password)
+        ip = client_ip()
+        user = store.create_user(username, password, ip)
     except store.NameTaken:
         return auth_page("signup", "الاسم ده مستخدم بالفعل، جرّب اسم تاني.", username, status=409, ref=ref)
     try:
         store.ensure_invite_code(user["id"])
         inviter = store.user_by_invite_code(ref) if ref else None
+        # more than two accounts from one IP: the signup still works, but it waits
+        # for the owner to look at it before the inviter gets the points
+        flagged = store.signups_from_ip(ip, exclude_user_id=user["id"]) >= 2
         if inviter:
-            store.attribute_invite(user["id"], inviter["id"])
+            store.attribute_invite(user["id"], inviter["id"], pay=not flagged)
+        if flagged:
+            store.set_flag(user["id"], 1, "أكتر من حسابين من نفس الـIP")
     except Exception as exc:  # noqa: BLE001 - a failed invite must not block signup
         app.logger.warning("invite attribution failed: %s", exc)
     token = store.create_session(user["id"])
@@ -949,6 +961,47 @@ def withdraw_post():
     if not ok:
         return redirect("/withdraw?msg=" + why)
     return redirect("/withdraw?msg=sent")
+
+
+@app.get("/admin/review")
+@admin_required
+def admin_review():
+    rows = []
+    try:
+        rows = store.flagged_users()
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("review queue failed: %s", exc)
+    for r in rows:
+        r["when"] = str(r.get("created_at") or "")[:16].replace("T", " ")
+    t = csrf_token()
+    return csrf_page(render_template("admin_review.html", app_name=APP_NAME, rows=rows,
+                                     csrf=t, me=g.user,
+                                     per=store.invite_points()), t)
+
+
+@app.post("/admin/review")
+@admin_required
+def admin_review_action():
+    if not csrf_ok():
+        return redirect("/admin/review")
+    try:
+        uid = int(request.form.get("user_id") or 0)
+    except ValueError:
+        return redirect("/admin/review")
+    action = (request.form.get("action") or "").strip()
+    target = store.user_by_id(uid)
+    if not target:
+        return redirect("/admin/review")
+    try:
+        if action == "release":
+            store.set_flag(uid, 0, "اتقبل من المالك")
+            store.pay_pending_invite(uid)
+        elif action == "reject":
+            store.set_flag(uid, 2, "مرفوض من المالك")
+            store.set_disabled(uid, 1)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("review decision failed: %s", exc)
+    return redirect("/admin/review")
 
 
 @app.get("/admin/withdrawals")
@@ -1401,12 +1454,13 @@ def admin_home():
     users = []
     data = {"users": 0, "downloads_total": 0, "downloads_today": 0,
             "downloads_week": 0, "top": [], "invites": 0, "points": 0,
-            "pending": 0, "pending_egp": 0.0, "paid_egp": 0.0}
+            "pending": 0, "pending_egp": 0.0, "paid_egp": 0.0, "review": 0}
     try:
         users = store.list_users(search)
         data = store.stats()
         data["invites"] = store.invites_total()
         data["points"] = store.points_total()
+        data["review"] = store.flagged_count()
         data.update(store.withdrawal_counts())
     except Exception as exc:  # noqa: BLE001
         app.logger.warning("admin data failed: %s", exc)
@@ -1421,6 +1475,7 @@ def admin_home():
         u["invited"] = int(u.get("invited") or 0)
         u["code"] = u.get("invite_code") or ""
         u["look"] = THEME_BY_ID.get((u.get("active_theme") or ""), DEFAULT_THEME)["name"]
+        u["flagged"] = int(u.get("flagged") or 0)
     signups = store.get_setting("signups", "on")
     maxq = store.get_setting("max_quality", "1080")
     per = store.invite_points()
