@@ -312,13 +312,46 @@ def resolve_short(url):
     if not short:
         return url
     import urllib.request
+    # 1) TikTok's own oEmbed knows the video id even when the redirect is blocked
+    try:
+        api = "https://www.tiktok.com/oembed?url=" + quote(url, safe="")
+        req = urllib.request.Request(api, headers={
+            "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                           "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"),
+            "Accept-Language": "en-US,en;q=0.9",
+            "Accept": "application/json",
+        })
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace") or "{}")
+        vid = str(data.get("embed_product_id") or "")
+        if not vid:
+            m = re.search(r'data-video-id="(\d+)"', data.get("html") or "")
+            vid = m.group(1) if m else ""
+        author = (data.get("author_url") or "").rstrip("/")
+        if vid and author.startswith("http"):
+            canon = "%s/video/%s" % (author, vid)
+            app.logger.info("resolved share link by oembed -> %s", canon)
+            return canon
+        if vid:
+            canon = "https://www.tiktok.com/@i/video/%s" % vid
+            app.logger.info("resolved share link by oembed (no author) -> %s", canon)
+            return canon
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("oembed resolve failed: %s", str(exc)[:120])
+
+    # 2) plain redirect following, as a browser would
     req = urllib.request.Request(url, method="GET", headers={
         "User-Agent": ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
                        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"),
         "Accept": "text/html,application/xhtml+xml",
+        "Accept-Language": "en-US,en;q=0.9",
     })
     try:
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        # keep cookies: TikTok's shortener sometimes sets one and only then redirects
+        import http.cookiejar
+        jar = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        with opener.open(req, timeout=8) as resp:
             final = resp.geturl()
         if final and final.startswith("http") and final != url:
             app.logger.info("resolved share link %s -> %s", host, urlsplit(final).netloc)
