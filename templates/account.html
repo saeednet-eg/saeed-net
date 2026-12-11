@@ -36,11 +36,14 @@
 <body>
 <div class="wrap">
   <header>
-    <div class="logo">S</div>
-    <div>
+    <img class="logo" src="/static/icon-192.png" alt="Saeed net" style="object-fit:cover">
+    <div style="flex:1">
       <h1>حسابي</h1>
       <p class="sub">{{ username }}</p>
     </div>
+    {% if g.user and g.user.is_admin %}
+    <a class="navlink" href="/admin">لوحة المالك</a>
+    {% endif %}
   </header>
 
   <div class="card">

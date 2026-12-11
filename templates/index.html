@@ -159,6 +159,9 @@
       <h1>{{ app_name }}</h1>
       <p class="sub">حمّل فيديو أو صوت من أي موقع بجودة تختارها</p>
     </div>
+    {% if g.user and g.user.is_admin %}
+    <a class="navlink" href="/admin" style="border-color:rgba(34,197,139,.55);color:#8ff0c8">لوحة المالك</a>
+    {% endif %}
     <a class="navlink" href="/account">حسابي</a>
     <form method="post" action="/logout" style="margin:0">
       <input type="hidden" name="csrf" value="{{ csrf or '' }}">
