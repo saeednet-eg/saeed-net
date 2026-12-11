@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>{{ app_name }} — سياسة الخصوصية / Privacy Policy</title>
+<style>
+  :root{--bg:#000;--txt:#fff;--muted:#8b8b8b;--dim:#6f6f6f;--line:#171717;--accent:#c9f24d}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);min-height:100vh;
+       font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+       font-size:15.5px;line-height:1.8;padding:26px 20px 46px;display:flex;flex-direction:column;align-items:center}
+  .wrap{width:100%;max-width:640px}
+  header{display:flex;align-items:center;gap:12px;margin:0 0 22px}
+  .logo{width:34px;height:34px;border-radius:9px;display:block}
+  h1{font-size:22px;margin:0;font-weight:800;letter-spacing:-.4px}
+  .sub{color:var(--muted);font-size:12.5px;margin:2px 0 0}
+  h2{font-size:15px;margin:26px 0 8px;font-weight:800;color:#fff}
+  p,li{color:#c9c9c9;font-size:14.5px;margin:8px 0}
+  ul{padding-inline-start:20px}
+  .en{direction:ltr;text-align:left;border-top:1px solid var(--line);margin-top:34px;padding-top:22px}
+  .en h2{font-size:15px}
+  a{color:var(--accent);text-decoration:none}
+  .links{display:flex;gap:16px;margin-top:28px;font-size:13px}
+  .links a{color:#9a9a9a;font-weight:600}
+  footer{color:#4d4d4d;font-size:11px;margin-top:28px}
+  .updated{color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/static/icon-192.png" alt="{{ app_name }}">
+    <div>
+      <h1>سياسة الخصوصية</h1>
+      <p class="sub">{{ app_name }} — آخر تحديث: 11 ديسمبر 2026</p>
+    </div>
+  </header>
+
+  <p>السياسة دي بتشرح إيه البيانات اللي بنحتفظ بيها لما تستخدم {{ app_name }} على الموقع أو على تطبيق الأندرويد، وإزاي بنستخدمها.</p>
+
+  <h2>البيانات اللي بنحتفظ بيها</h2>
+  <ul>
+    <li><b>بيانات الحساب:</b> اسم المستخدم وكلمة السر. كلمة السر بتتخزن مشفّرة (PBKDF2) ومحدش يقدر يقراها، ولا إحنا.</li>
+    <li><b>سجل التحميلات:</b> اللينك اللي حمّلته، عنوان الفيديو، الجودة، حجم الملف، والوقت. ده عشان تشوف سجلّك في صفحة حسابك.</li>
+    <li><b>كوكيز:</b> كوكي جلسة عشان تفضل داخل، وكوكي حماية من الطلبات المزيّفة. مفيش كوكيز إعلانات ولا تتبّع.</li>
+  </ul>
+
+  <h2>الملفات اللي بتتحمّل</h2>
+  <p>الملف بيتحمّل على السيرفر بتاعنا مؤقتًا عشان يوصلك، وبيتمسح تلقائيًا بعد ساعتين على الأكثر. مش بنحتفظ بنسخة من الفيديوهات أو الأغاني اللي بتنزّلها.</p>
+
+  <h2>اللي مش بنعمله</h2>
+  <ul>
+    <li>مفيش إعلانات ومفيش أدوات تحليل زيارات (analytics) ولا متتبّعات من شركات تانية.</li>
+    <li>مش بنبيع بياناتك ولا بنشاركها مع حد لأي غرض تجاري.</li>
+    <li>مش بنطلب إيميل ولا رقم تليفون ولا صلاحيات زيادة عن اللازم.</li>
+  </ul>
+
+  <h2>تطبيق الأندرويد</h2>
+  <p>التطبيق ده غلاف بيفتح نفس الموقع في وضع ملء الشاشة. مش بيقرا ملفاتك ولا جهات الاتصال ولا الموقع الجغرافي، ومش بيخزّن أي بيانات على الموبايل غير بيانات المتصفح المعتادة.</p>
+
+  <h2>سجلات السيرفر</h2>
+  <p>مزوّد الاستضافة بيحتفظ بسجلات الطلبات العادية (عنوان IP، وقت الطلب، نوع الطلب) لأغراض التشغيل والأمان.</p>
+
+  <h2>حذف البيانات</h2>
+  <p>لو عايز تحذف حسابك وسجلّك، كلّم مالك الموقع من داخل التطبيق وهيتم الحذف.</p>
+
+  <div class="en">
+    <h1>Privacy Policy</h1>
+    <p class="updated">{{ app_name }} — last updated 11 December 2026</p>
+    <h2>What we store</h2>
+    <ul>
+      <li><b>Account:</b> your username and a hashed password (PBKDF2). Nobody can read the password, including us.</li>
+      <li><b>Download history:</b> the link, the media title, the quality, the file size and the time, so you can see your own history in your account page.</li>
+      <li><b>Cookies:</b> one session cookie to keep you signed in and one CSRF cookie. No advertising or tracking cookies.</li>
+    </ul>
+    <h2>Downloaded files</h2>
+    <p>Files pass through our server only so they can reach your device, and are deleted automatically within two hours. We keep no copy of the media you download.</p>
+    <h2>What we do not do</h2>
+    <ul>
+      <li>No ads, no analytics, no third-party trackers.</li>
+      <li>We do not sell or share your data for any commercial purpose.</li>
+      <li>We do not ask for an email address, a phone number, or any permission we do not need.</li>
+    </ul>
+    <h2>The Android app</h2>
+    <p>The Android app is a wrapper that opens this same site full screen. It does not read your files, contacts or location, and stores no app data beyond ordinary browser storage.</p>
+    <h2>Server logs</h2>
+    <p>Our hosting provider keeps standard request logs (IP address, time, request type) for operations and security.</p>
+    <h2>Deleting your data</h2>
+    <p>To delete your account and history, contact the site owner from inside the app.</p>
+  </div>
+
+  <div class="links">
+    <a href="/">فتح الموقع</a>
+    <a href="/app">تحميل التطبيق</a>
+  </div>
+  <footer>{{ app_name }}</footer>
+</div>
+</body>
+</html>

@@ -641,6 +641,53 @@ def account():
 
 
 # --------------------------------------------------------------------------- #
+# android package + store pages
+# --------------------------------------------------------------------------- #
+APK_NAME = "nzilha-1.0.0.apk"
+APK_VERSION = "1.0.0"
+APK_CODE = "1"
+APK_PACKAGE = "com.nzilha.app"
+APK_SHA256 = "28:59:5C:E6:EC:F7:04:AE:B4:C2:85:94:DB:D6:F5:DC:EC:BC:1E:56:EC:E3:00:A4:8A:5E:96:C8:E1:2A:B3:AB"
+APK_BYTES = 1148690
+APK_SHA_FILE = "21a438a025cb983ec0dce3d35ccdf11ae761ac08061ef6f2faf0ffb956c5c431"
+
+
+@app.get("/.well-known/assetlinks.json")
+def assetlinks():
+    body = [{
+        "relation": ["delegate_permission/common.handle_all_urls"],
+        "target": {
+            "namespace": "android_app",
+            "package_name": APK_PACKAGE,
+            "sha256_cert_fingerprints": [APK_SHA256],
+        },
+    }]
+    resp = jsonify(body)
+    resp.headers["Content-Type"] = "application/json"
+    return resp
+
+
+@app.get("/app")
+def apk_page():
+    return render_template("download.html", app_name=APP_NAME, version=APK_VERSION,
+                           code=APK_CODE, package=APK_PACKAGE, fingerprint=APK_SHA256,
+                           size="1.1 MB", bytes_=APK_BYTES, sha=APK_SHA_FILE,
+                           apk=APK_NAME)
+
+
+@app.get("/download/" + APK_NAME)
+def apk_download():
+    return send_from_directory(str(Path(app.static_folder) / "app"), APK_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=APK_NAME)
+
+
+@app.get("/privacy")
+def privacy_page():
+    return render_template("privacy.html", app_name=APP_NAME)
+
+
+# --------------------------------------------------------------------------- #
 # owner setup (single-use invitation link)
 # --------------------------------------------------------------------------- #
 def _owner_candidates():
