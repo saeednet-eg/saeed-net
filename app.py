@@ -682,7 +682,15 @@ def apk_download():
                                as_attachment=True, download_name=APK_NAME)
 
 
+PDFEXE_NAME = "NzilhaPDF-1.0.0.exe"
 PDFZIP_NAME = "NzilhaPDF-1.0.0-win64.zip"
+
+
+@app.get("/download/" + PDFEXE_NAME)
+def pdfexe_download():
+    return send_from_directory(str(Path(app.static_folder) / "app"), PDFEXE_NAME,
+                               mimetype="application/octet-stream",
+                               as_attachment=True, download_name=PDFEXE_NAME)
 
 
 @app.get("/download/" + PDFZIP_NAME)
