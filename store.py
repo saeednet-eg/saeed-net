@@ -106,7 +106,8 @@ def init():
         except Exception:  # noqa: BLE001 - the column is already there
             pass
     # invites and the points shop
-    for col, kind in (("phone", "TEXT"), ("invite_code", "TEXT"), ("points", "INTEGER DEFAULT 0"),
+    for col, kind in (("phone", "TEXT"), ("plan", "TEXT"), ("plan_until", "TEXT"),
+                      ("invite_code", "TEXT"), ("points", "INTEGER DEFAULT 0"),
                       ("invited_by", "INTEGER"), ("active_theme", "TEXT"),
                       ("signup_ip", "TEXT"), ("flagged", "INTEGER DEFAULT 0"),
                       ("flag_note", "TEXT"), ("invite_paid", "INTEGER DEFAULT 0")):
@@ -143,6 +144,9 @@ def init():
     run(f"CREATE TABLE IF NOT EXISTS download_events ("
         f"id {idcol}, host TEXT, title TEXT, user_id INTEGER, kind TEXT, "
         f"created_at TEXT NOT NULL)")
+    run(f"CREATE TABLE IF NOT EXISTS pro_requests ("
+        f"id {idcol}, user_id INTEGER NOT NULL, note TEXT, status TEXT NOT NULL, "
+        f"created_at TEXT NOT NULL, decided_at TEXT)")
     run(f"CREATE TABLE IF NOT EXISTS otp_codes ("
         f"id {idcol}, phone TEXT NOT NULL, code_hash TEXT NOT NULL, "
         f"expires_at TEXT NOT NULL, attempts INTEGER DEFAULT 0, "
@@ -299,7 +303,8 @@ def set_admin(user_id, flag=1):
 
 def user_by_id(user_id):
     return run("SELECT id, username, pw, is_admin, disabled, created_at, invite_code, "
-               "COALESCE(points,0) AS points, invited_by, active_theme FROM users "
+               "COALESCE(points,0) AS points, invited_by, active_theme, phone, "
+               "COALESCE(plan,'') AS plan, plan_until FROM users "
                "WHERE id = %s", (user_id,), fetch="one")
 
 
@@ -1031,4 +1036,69 @@ def otp_check(phone, code):
             (row["id"],))
         return False
     run("UPDATE otp_codes SET used = 1 WHERE id = %s", (row["id"],))
+    return True
+
+
+# --------------------------------------------------------------------------- #
+# Pro: a paid month that lifts the limits
+# --------------------------------------------------------------------------- #
+def plan_active(user):
+    if not user:
+        return False
+    if (user.get("plan") or "") != "pro":
+        return False
+    until = str(user.get("plan_until") or "")
+    return bool(until) and until >= now()[:10]
+
+
+def set_plan(user_id, days=30):
+    """Give (or with days=0 take away) Pro for this account."""
+    if days and int(days) > 0:
+        until = (datetime.datetime.now(datetime.timezone.utc)
+                 + datetime.timedelta(days=int(days))).strftime("%Y-%m-%d")
+        run("UPDATE users SET plan = 'pro', plan_until = %s WHERE id = %s", (until, int(user_id)))
+        return until
+    run("UPDATE users SET plan = '', plan_until = NULL WHERE id = %s", (int(user_id),))
+    return ""
+
+
+def pro_request(user_id, note=""):
+    row = run("SELECT id FROM pro_requests WHERE user_id = %s AND status = 'pending'",
+              (int(user_id),), fetch="one")
+    if row:
+        return int(row["id"])
+    run("INSERT INTO pro_requests (user_id, note, status, created_at) VALUES (%s, %s, 'pending', %s)",
+        (int(user_id), (note or "")[:200], now()))
+    got = run("SELECT MAX(id) AS id FROM pro_requests", fetch="one") or {}
+    return int(got.get("id") or 0)
+
+
+def pro_requests(status="pending", limit=100):
+    rows = run("SELECT p.id, p.user_id, p.note, p.status, p.created_at, p.decided_at, "
+               "u.username, COALESCE(u.plan,'') AS plan, u.plan_until "
+               "FROM pro_requests p LEFT JOIN users u ON u.id = p.user_id "
+               "WHERE p.status = %s ORDER BY p.id DESC LIMIT %s",
+               (status, int(limit)), fetch="all") or []
+    for r in rows:
+        r["who"] = r.get("username") or ("#%s" % r.get("user_id"))
+    return rows
+
+
+def decide_pro_request(rid, action, days=30):
+    row = run("SELECT id, user_id FROM pro_requests WHERE id = %s", (int(rid),), fetch="one")
+    if not row:
+        return False
+    if action == "activate":
+        set_plan(row["user_id"], days)
+        run("UPDATE pro_requests SET status = 'done', decided_at = %s WHERE id = %s",
+            (now(), int(rid)))
+    elif action == "stop":
+        set_plan(row["user_id"], 0)
+        run("UPDATE pro_requests SET status = 'done', decided_at = %s WHERE id = %s",
+            (now(), int(rid)))
+    elif action == "reject":
+        run("UPDATE pro_requests SET status = 'rejected', decided_at = %s WHERE id = %s",
+            (now(), int(rid)))
+    else:
+        return False
     return True

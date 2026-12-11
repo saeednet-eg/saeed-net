@@ -110,6 +110,8 @@
   .clipHint.hidden{display:none}
   .clipHint button{background:none; border:none; color:var(--accent); font-family:inherit;
                    font-size:12px; font-weight:700; padding:0; cursor:pointer}
+  .proBadge{display:inline-block;background:var(--accent);color:#0a0a0a;font-size:10.5px;font-weight:900;
+            padding:2px 7px;border-radius:5px;vertical-align:middle;letter-spacing:.5px}
   .bellLink{display:inline-flex;align-items:center;gap:5px;position:relative}
   .bellBadge{background:var(--accent);color:#0a0a0a;font-size:10px;font-weight:800;border-radius:9px;
              padding:0 5px;line-height:15px;min-width:15px;text-align:center}
@@ -131,7 +133,7 @@
   <header>
     <img class="logo" src="/logo.svg" alt="نزّلها">
     <div style="flex:1">
-      <h1>{{ app_name }}</h1>
+      <h1>{{ app_name }}{% if g.user and g.user.plan == 'pro' %} <span class="proBadge">PRO</span>{% endif %}</h1>
       <p class="sub">حمّل فيديو أو صوت من أي موقع بجودة تختارها</p>
     </div>
     <div class="navrow">
@@ -149,6 +151,7 @@
       <button class="navlink" id="soundBtn" type="button" aria-label="الصوت">🔔</button>
       <a class="navlink" href="/files">ملفاتي</a>
       <a class="navlink" href="/leaderboard">المتصدرين</a>
+      <a class="navlink" href="/pro" style="color:#d9f78a">Pro</a>
       <a class="navlink" href="/qr">كود الموقع</a>
       <a class="navlink" href="/store">المتجر</a>
       <a class="navlink" href="/withdraw">سحب</a>

@@ -184,6 +184,8 @@ def login_code_post():
 # --------------------------------------------------------------------------- #
 # the looks shop: each look is an accent colour plus a logo mark
 # --------------------------------------------------------------------------- #
+PRO_PRICE = int(os.environ.get("PRO_PRICE_EGP", "50") or 50)
+
 THEMES = [
     {"id": "lemon", "name": "لموني", "price": 0, "glyph": "arrow",
      "accent": "#c9f24d", "accent_d": "#b6dd42", "bg": "#000000",
@@ -1005,7 +1007,9 @@ def current_user():
                 "disabled": int(full.get("disabled") or 0),
                 "points": int(full.get("points") or 0),
                 "invite_code": full.get("invite_code") or "",
-                "active_theme": full.get("active_theme") or ""}
+                "active_theme": full.get("active_theme") or "",
+                "plan": full.get("plan") or "",
+                "plan_until": full.get("plan_until") or ""}
         if user["disabled"]:
             try:
                 store.delete_session(token)
@@ -1314,6 +1318,16 @@ def store_buy():
     t = THEME_BY_ID.get(tid)
     if not t or t["price"] <= 0:
         return redirect("/store?msg=unknown")
+    full = store.user_by_id(user["id"]) or {}
+    if store.plan_active(full):
+        # Pro opens every look for free while the month is running
+        try:
+            store.run("INSERT INTO unlocks (user_id, theme_id, created_at) VALUES (%s, %s, %s)",
+                      (user["id"], tid, store.now()))
+        except Exception:  # noqa: BLE001
+            pass
+        store.set_active_theme(user["id"], tid)
+        return redirect("/store?msg=bought")
     try:
         ok, why, _left = store.unlock_theme(user["id"], tid, t["price"])
     except Exception as exc:  # noqa: BLE001
@@ -1669,7 +1683,7 @@ def leaderboard_page():
 
 @app.get("/updates")
 def updates_page():
-    return render_template("updates.html", app_name=APP_NAME)
+    return render_template("updates.html", app_name=APP_NAME, price=PRO_PRICE)
 
 
 @app.get("/support")
@@ -2001,6 +2015,78 @@ def owner_setup_post(token):
 # --------------------------------------------------------------------------- #
 # admin
 # --------------------------------------------------------------------------- #
+@app.get("/pro")
+def pro_page():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    full = store.user_by_id(user["id"]) or {}
+    active = store.plan_active(full)
+    pending = False
+    try:
+        pending = bool(store.run("SELECT id FROM pro_requests WHERE user_id = %s AND status = 'pending'",
+                                 (user["id"],), fetch="one"))
+    except Exception:  # noqa: BLE001
+        pending = False
+    t = csrf_token()
+    return csrf_page(render_template("pro.html", app_name=APP_NAME, me=full, active=active,
+                                     pending=pending, until=(full.get("plan_until") or ""),
+                                     price=PRO_PRICE, csrf=t), t)
+
+
+@app.post("/pro/request")
+def pro_request_post():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    if not csrf_ok():
+        return redirect("/pro")
+    try:
+        store.pro_request(user["id"], request.form.get("note") or "")
+        for uid in owner_ids():
+            push_to_user(uid, "طلب Pro جديد", "%s عايز يشترك في Pro." % user["username"],
+                         "/admin/pro", "pro-%s" % user["id"])
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("pro request failed: %s", exc)
+    return redirect("/pro?sent=1")
+
+
+@app.get("/admin/pro")
+@admin_required
+def admin_pro():
+    rows, done = [], []
+    try:
+        rows = store.pro_requests("pending")
+        done = store.pro_requests("done", 30)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("pro list failed: %s", exc)
+    for r in rows + done:
+        r["when"] = str(r.get("created_at") or "")[:16].replace("T", " ")
+    t = csrf_token()
+    return csrf_page(render_template("admin_pro.html", app_name=APP_NAME, rows=rows,
+                                     done=done, me=g.user, price=PRO_PRICE, csrf=t), t)
+
+
+@app.post("/admin/pro")
+@admin_required
+def admin_pro_action():
+    if not csrf_ok():
+        return redirect("/admin/pro")
+    try:
+        rid = int(request.form.get("request_id") or 0)
+    except ValueError:
+        rid = 0
+    action = request.form.get("action") or ""
+    days = 30
+    try:
+        days = int(request.form.get("days") or 30)
+    except ValueError:
+        days = 30
+    if rid and action:
+        store.decide_pro_request(rid, action, days)
+    return redirect("/admin/pro")
+
+
 @app.get("/admin/analytics")
 @admin_required
 def admin_analytics():
