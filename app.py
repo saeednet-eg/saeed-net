@@ -50,6 +50,10 @@ PLAYLIST_MAX = int(os.environ.get("PLAYLIST_MAX", "20"))             # videos pe
 
 app = Flask(__name__)
 app.config["JSON_AS_ASCII"] = False
+# keep the app's own info lines (alerts) in the server log
+import logging  # noqa: E402
+logging.basicConfig(level=logging.INFO)
+app.logger.setLevel(logging.INFO)
 
 SESSION_COOKIE = "sn_session"
 OWNER_SETUP_TOKEN = (os.environ.get("OWNER_SETUP_TOKEN") or "").strip()
