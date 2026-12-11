@@ -581,31 +581,28 @@ def vapid_keys():
         return "", ""
 
 
-def notify_done(job):
-    """Tell the phone of whoever started this download that the file is ready."""
-    uid = job.get("user_id")
+def push_to_user(uid, title, body, url="/", tag="sn-notify"):
+    """Send one notification to every browser this account turned notifications on for."""
     if not uid:
-        return
+        return 0
     try:
         subs = store.push_for(uid)
     except Exception as exc:  # noqa: BLE001
         app.logger.warning("push subs failed: %s", exc)
-        return
+        return 0
     if not subs:
-        return
+        return 0
     priv, _pub = vapid_keys()
     if not priv:
-        return
+        return 0
     try:
         from pywebpush import webpush
     except Exception as exc:  # noqa: BLE001
         app.logger.warning("pywebpush missing: %s", exc)
-        return
-    title = "التحميل خلص ✓"
-    body = job.get("filename") or job.get("title") or "الملف جاهز"
-    payload = json.dumps({"title": title, "body": body,
-                          "url": "/?job=" + job["id"], "job_id": job["id"]},
+        return 0
+    payload = json.dumps({"title": title, "body": body, "url": url, "job_id": tag},
                          ensure_ascii=False)
+    sent = 0
     for sub in subs:
         try:
             webpush(subscription_info={"endpoint": sub["endpoint"],
@@ -613,6 +610,7 @@ def notify_done(job):
                                                 "auth": sub["auth"]}},
                     data=payload, vapid_private_key=priv,
                     vapid_claims={"sub": VAPID_SUB}, timeout=15)
+            sent += 1
         except Exception as exc:  # noqa: BLE001
             txt = str(exc)
             if any(k in txt for k in ("410", "404", "Gone", "Unauthorized")):
@@ -621,6 +619,17 @@ def notify_done(job):
                 except Exception:  # noqa: BLE001
                     pass
             app.logger.warning("push failed: %s", txt[:160])
+    return sent
+
+
+def notify_done(job):
+    """Tell the phone of whoever started this download that the file is ready."""
+    uid = job.get("user_id")
+    if not uid:
+        return
+    push_to_user(uid, "التحميل خلص ✓",
+                 job.get("filename") or job.get("title") or "الملف جاهز",
+                 "/?job=" + job["id"], "job-" + job["id"])
 
 
 # --------------------------------------------------------------------------- #
@@ -1714,6 +1723,65 @@ def owner_setup_post(token):
 # --------------------------------------------------------------------------- #
 # admin
 # --------------------------------------------------------------------------- #
+@app.get("/admin/notices")
+@admin_required
+def admin_notices():
+    rows = []
+    try:
+        rows = store.notices_admin()
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("admin notices failed: %s", exc)
+    for r in rows:
+        r["when"] = str(r.get("created_at") or "")[:16].replace("T", " ")
+    users = []
+    try:
+        users = store.list_users("")
+    except Exception:  # noqa: BLE001
+        users = []
+    t = csrf_token()
+    return csrf_page(render_template("admin_notices.html", app_name=APP_NAME, rows=rows,
+                                     users=users, me=g.user, csrf=t,
+                                     message=request.args.get("sent", "")), t)
+
+
+@app.post("/admin/notices")
+@admin_required
+def admin_notices_send():
+    if not csrf_ok():
+        return redirect("/admin/notices")
+    title = (request.form.get("title") or "").strip()
+    body = (request.form.get("body") or "").strip()
+    audience = request.form.get("audience") or "all"
+    target = None
+    if audience == "one":
+        try:
+            target = int(request.form.get("user_id") or 0)
+        except ValueError:
+            target = 0
+        if not target:
+            return redirect("/admin/notices?sent=اختار حساب الأول")
+        audience = "one"
+    else:
+        audience = "all"
+    if not title or not body:
+        return redirect("/admin/notices?sent=لازم عنوان ورسالة")
+    try:
+        nid = store.notice_send(title, body, audience, target)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("notice send failed: %s", exc)
+        return redirect("/admin/notices?sent=مش عارف أحفظ الرسالة")
+    sent = 0
+    try:
+        for uid in store.notice_audience_ids(nid):
+            sent += push_to_user(uid, title, body, "/notifications", "notice-%d" % nid)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("notice push failed: %s", exc)
+    who = "كل المستخدمين"
+    if audience == "one":
+        who = (store.user_by_id(target) or {}).get("username", "")
+    return redirect("/admin/notices?sent=وصلت لـ%s واتبعتها كإشعار على %s جهاز" % (who, sent))
+
+
 @app.get("/admin")
 @admin_required
 def admin_home():
@@ -2010,6 +2078,52 @@ def job_payload(job):
             "item": int(job.get("item") or 0),
             "items_total": int(job.get("items_total") or 0),
             "files": int(job.get("files") or 0)}
+
+
+@app.get("/notifications")
+def notifications_page():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    rows = []
+    try:
+        rows = store.notices_for(user["id"])
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("notices failed: %s", exc)
+    for r in rows:
+        r["when"] = str(r.get("created_at") or "")[:16].replace("T", " ")
+        r["seen"] = bool(int(r.get("seen") or 0))
+    unread = sum(1 for r in rows if not r["seen"])
+    t = csrf_token()
+    return csrf_page(render_template("notifications.html", app_name=APP_NAME, rows=rows,
+                                     unread=unread, csrf=t), t)
+
+
+@app.get("/api/notices/unread")
+def api_notices_unread():
+    user = getattr(g, "user", None) or {}
+    try:
+        n = store.notice_unread(user.get("id"))
+    except Exception:  # noqa: BLE001
+        n = 0
+    return jsonify({"ok": True, "count": n})
+
+
+@app.post("/api/notices/read")
+def api_notices_read():
+    data = request.get_json(silent=True) or {}
+    user = getattr(g, "user", None) or {}
+    try:
+        if data.get("all"):
+            store.notice_mark(user.get("id"))
+        else:
+            nid = int(data.get("id") or 0)
+            if nid:
+                store.notice_mark(user.get("id"), nid)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("notice mark failed: %s", exc)
+        return jsonify({"ok": False}), 500
+    return jsonify({"ok": True, "count": store.notice_unread(user.get("id"))})
 
 
 @app.get("/api/push/key")

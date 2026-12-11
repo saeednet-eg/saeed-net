@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>{{ app_name }} — الإشعارات</title>
+<style>
+  :root{--bg:#000;--card:#0a0a0a;--card2:#111;--line:#171717;--txt:#fff;--muted:#8b8b8b;--dim:#6f6f6f;--accent:#c9f24d;--radius:10px}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--txt);min-height:100vh;
+       font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+       font-size:16px;line-height:1.6;padding:18px 14px 40px;display:flex;flex-direction:column;align-items:center}
+  .wrap{width:100%;max-width:560px}
+  header{display:flex;align-items:center;gap:10px;margin:6px 0 18px}
+  .logo{width:38px;height:38px;border-radius:10px;flex:0 0 auto;object-fit:cover}
+  h1{font-size:20px;margin:0;font-weight:800}
+  .sub{color:var(--muted);font-size:12.5px;margin:2px 0 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px}
+  .n{border-bottom:1px solid var(--line);padding:12px 0}
+  .n:last-child{border-bottom:none}
+  .nHead{display:flex;align-items:center;gap:8px}
+  .nTitle{flex:1;font-weight:800;font-size:15px;margin:0}
+  .nWhen{color:var(--dim);font-size:11.5px;direction:ltr}
+  .nBody{color:#c9c9c9;font-size:14px;margin:6px 0 0;white-space:pre-wrap}
+  .new{display:inline-block;background:var(--accent);color:#0a0a0a;font-size:10.5px;font-weight:800;
+       padding:1px 7px;border-radius:4px;margin-inline-end:6px}
+  .empty{color:var(--muted);font-size:14px;text-align:center;padding:18px 0}
+  .btn{display:flex;align-items:center;justify-content:center;width:100%;margin-top:4px;padding:13px 14px;
+       border-radius:14px;border:1px solid var(--line);background:var(--card2);color:var(--txt);
+       font-size:15px;font-weight:700;font-family:inherit;cursor:pointer;text-decoration:none}
+  .btn.main{background:var(--accent);color:#0a0a0a;border:none;font-weight:800}
+  .bar{display:flex;gap:10px;margin-top:12px}
+</style>
+<link rel="stylesheet" href="/theme.css?v={{ theme_v }}">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/logo.svg" alt="{{ app_name }}">
+    <div style="flex:1">
+      <h1>الإشعارات</h1>
+      <p class="sub">رسايل من إدارة {{ app_name }}</p>
+    </div>
+  </header>
+
+  <div class="card">
+    {% if rows %}
+      {% for r in rows %}
+      <div class="n">
+        <div class="nHead">
+          <p class="nTitle">{% if not r.seen %}<span class="new">جديد</span>{% endif %}{{ r.title }}</p>
+          <span class="nWhen">{{ r.when }}</span>
+        </div>
+        <p class="nBody">{{ r.body }}</p>
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty">مفيش إشعارات لحد دلوقتي.</div>
+    {% endif %}
+  </div>
+
+  <div class="bar">
+    <a class="btn main" href="/">رجوع للتحميل</a>
+    <a class="btn" href="/account">حسابي</a>
+  </div>
+</div>
+<script>
+  /* opening the page counts as reading them */
+  if ({{ unread }} > 0) {
+    fetch("/api/notices/read", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ all: true }) }).catch(() => {});
+  }
+</script>
+{% include "_whatsapp.html" %}
+</body>
+</html>

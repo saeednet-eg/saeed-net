@@ -132,6 +132,12 @@ def init():
     run(f"CREATE TABLE IF NOT EXISTS push_subs ("
         f"id {idcol}, user_id INTEGER NOT NULL, endpoint TEXT NOT NULL, "
         f"p256dh TEXT, auth TEXT, ua TEXT, created_at TEXT NOT NULL)")
+    run(f"CREATE TABLE IF NOT EXISTS notices ("
+        f"id {idcol}, title TEXT NOT NULL, body TEXT NOT NULL, audience TEXT NOT NULL, "
+        f"target_user INTEGER, created_at TEXT NOT NULL)")
+    run(f"CREATE TABLE IF NOT EXISTS notice_reads ("
+        f"id {idcol}, notice_id INTEGER NOT NULL, user_id INTEGER NOT NULL, "
+        f"read_at TEXT NOT NULL)")
 
 
 # --------------------------------------------------------------------------- #
@@ -836,3 +842,67 @@ def invites_in_month(user_id, month_prefix):
               "AND created_at LIKE %s", (int(user_id), str(month_prefix) + "%"),
               fetch="one") or {}
     return int(row.get("n") or 0)
+
+
+# --------------------------------------------------------------------------- #
+# messages from the owner: the bell inside the app
+# --------------------------------------------------------------------------- #
+def notice_send(title, body, audience="all", target_user=None):
+    run("INSERT INTO notices (title, body, audience, target_user, created_at) "
+        "VALUES (%s, %s, %s, %s, %s)",
+        ((title or "")[:120], (body or "")[:2000], audience,
+         int(target_user) if target_user else None, now()))
+    row = run("SELECT MAX(id) AS id FROM notices", fetch="one") or {}
+    return int(row.get("id") or 0)
+
+
+def notices_for(user_id, limit=40):
+    return run("SELECT n.id, n.title, n.body, n.created_at, "
+               "(SELECT COUNT(*) FROM notice_reads r WHERE r.notice_id = n.id AND r.user_id = %s) AS seen "
+               "FROM notices n WHERE n.audience = 'all' OR n.target_user = %s "
+               "ORDER BY n.id DESC LIMIT %s",
+               (int(user_id), int(user_id), int(limit)), fetch="all") or []
+
+
+def notice_unread(user_id):
+    row = run("SELECT COUNT(*) AS n FROM notices n "
+              "WHERE (n.audience = 'all' OR n.target_user = %s) "
+              "AND NOT EXISTS (SELECT 1 FROM notice_reads r "
+              "WHERE r.notice_id = n.id AND r.user_id = %s)",
+              (int(user_id), int(user_id)), fetch="one") or {}
+    return int(row.get("n") or 0)
+
+
+def notice_mark(user_id, notice_id=None):
+    if notice_id:
+        run("INSERT INTO notice_reads (notice_id, user_id, read_at) VALUES (%s, %s, %s)",
+            (int(notice_id), int(user_id), now()))
+        return
+    run("INSERT INTO notice_reads (notice_id, user_id, read_at) "
+        "SELECT n.id, %s, %s FROM notices n "
+        "WHERE (n.audience = 'all' OR n.target_user = %s) "
+        "AND NOT EXISTS (SELECT 1 FROM notice_reads r "
+        "WHERE r.notice_id = n.id AND r.user_id = %s)",
+        (int(user_id), now(), int(user_id), int(user_id)))
+
+
+def notices_admin(limit=40):
+    rows = run("SELECT id, title, body, audience, target_user, created_at FROM notices "
+               "ORDER BY id DESC LIMIT %s", (int(limit),), fetch="all") or []
+    for r in rows:
+        r["read_count"] = int((run("SELECT COUNT(*) AS n FROM notice_reads WHERE notice_id = %s",
+                                   (r["id"],), fetch="one") or {}).get("n") or 0)
+        if r.get("audience") == "all":
+            r["people"] = int((run("SELECT COUNT(*) AS n FROM users", fetch="one") or {}).get("n") or 0)
+            r["who"] = "كل المستخدمين"
+        else:
+            r["people"] = 1
+            r["who"] = _name_of(r.get("target_user") or 0)
+    return rows
+
+
+def notice_audience_ids(notice_id):
+    row = run("SELECT audience, target_user FROM notices WHERE id = %s", (int(notice_id),), fetch="one") or {}
+    if row.get("audience") == "all":
+        return [int(r["id"]) for r in (run("SELECT id FROM users", fetch="all") or [])]
+    return [int(row.get("target_user") or 0)]

@@ -1,5 +1,5 @@
 /* نزّلها - service worker: cache the page shell, never cache downloads */
-const CACHE = "saeed-net-v9";
+const CACHE = "saeed-net-v10";
 const SHELL = ["/", "/manifest.webmanifest", "/static/icon-192.png", "/static/icon-512.png"];
 
 self.addEventListener("install", (event) => {
