@@ -152,6 +152,9 @@ def init():
     run(f"CREATE TABLE IF NOT EXISTS pro_requests ("
         f"id {idcol}, user_id INTEGER NOT NULL, note TEXT, status TEXT NOT NULL, "
         f"created_at TEXT NOT NULL, decided_at TEXT)")
+    run(f"CREATE TABLE IF NOT EXISTS password_resets ("
+        f"id {idcol}, user_id INTEGER NOT NULL, phone TEXT, created_at TEXT NOT NULL, "
+        "status TEXT NOT NULL, token TEXT, token_expires_at TEXT, used_at TEXT)")
     run(f"CREATE TABLE IF NOT EXISTS otp_codes ("
         f"id {idcol}, phone TEXT NOT NULL, code_hash TEXT NOT NULL, "
         f"expires_at TEXT NOT NULL, attempts INTEGER DEFAULT 0, "
@@ -1162,3 +1165,88 @@ def section_on(name):
 
 def section_set(name, on):
     set_setting("section_" + name, "on" if on else "off")
+
+
+# --------------------------------------------------------------------------- #
+# forgotten passwords: the owner hands out the link, nothing is sent by us
+# --------------------------------------------------------------------------- #
+def digits_only(value):
+    """An Egyptian mobile number reduced to its 10 digits: 201012345678,
+    +20 101 234 5678 and 01012345678 all become 1012345678."""
+    d = "".join(ch for ch in str(value or "") if ch.isdigit())
+    if d.startswith("20") and len(d) >= 12:
+        d = d[2:]
+    if d.startswith("0") and len(d) >= 11:
+        d = d[1:]
+    return d
+
+
+def user_by_phone(phone):
+    """Match an account by its saved phone number, ignoring spaces and +."""
+    want = digits_only(phone)
+    if len(want) < 9:
+        return None
+    rows = run("SELECT id, username, phone FROM users "
+               "WHERE phone IS NOT NULL AND phone <> ''", fetch="all") or []
+    for row in rows:
+        if digits_only(row.get("phone")) == want:
+            return row
+    return None
+
+
+def create_reset_request(user_id, phone):
+    run("INSERT INTO password_resets (user_id, phone, created_at, status) "
+        "VALUES (%s, %s, %s, 'pending')",
+        (int(user_id), str(phone or "")[:40], now()))
+
+
+def reset_requests(limit=200):
+    return run("SELECT r.id, r.user_id, r.phone, r.created_at, r.status, r.token, "
+               "r.token_expires_at, r.used_at, u.username "
+               "FROM password_resets r LEFT JOIN users u ON u.id = r.user_id "
+               "ORDER BY r.id DESC LIMIT %s", (int(limit),), fetch="all") or []
+
+
+def make_reset_token(request_id, minutes=60):
+    """One single-use link, good for `minutes`."""
+    token = secrets.token_urlsafe(24)
+    exp = (datetime.datetime.now(datetime.timezone.utc)
+           + datetime.timedelta(minutes=int(minutes))).isoformat(timespec="seconds")
+    run("UPDATE password_resets SET token = %s, token_expires_at = %s, status = 'link', "
+        "used_at = NULL WHERE id = %s", (token, exp, int(request_id)))
+    return token, exp
+
+
+def reset_by_token(token):
+    tok = str(token or "").strip()
+    if not tok:
+        return None
+    return run("SELECT id, user_id, phone, created_at, status, token, "
+               "token_expires_at, used_at FROM password_resets WHERE token = %s",
+               (tok,), fetch="one")
+
+
+def reset_is_live(row):
+    """True only for a link that was never used and has not expired."""
+    if not row:
+        return False
+    if (row.get("status") or "") != "link" or row.get("used_at"):
+        return False
+    exp = str(row.get("token_expires_at") or "")
+    if not exp:
+        return False
+    try:
+        when = datetime.datetime.fromisoformat(exp)
+    except ValueError:
+        return False
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    return when > datetime.datetime.now(datetime.timezone.utc)
+
+
+def finish_reset(request_id, user_id, password):
+    """Set the new password, kill the link and log the account out everywhere."""
+    run("UPDATE users SET pw = %s WHERE id = %s", (hash_password(password), int(user_id)))
+    run("UPDATE password_resets SET status = 'used', used_at = %s, token = NULL "
+        "WHERE id = %s", (now(), int(request_id)))
+    run("DELETE FROM sessions WHERE user_id = %s", (int(user_id),))

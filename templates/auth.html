@@ -48,6 +48,7 @@
 
   <div class="card">
     {% if error %}<div class="err">{{ error }}</div>{% endif %}
+    {% if notice %}<div class="err" style="border-color:rgba(201,242,77,.4);background:rgba(201,242,77,.08);color:#d9f78a">{{ notice }}</div>{% endif %}
     {% if ref and inviter %}
     <div class="invite">دعوة من <b>{{ inviter.username }}</b> — سجل بيها وهوا ياخد {{ invite_points }} نقطة</div>
     {% endif %}
@@ -75,7 +76,7 @@
       {% if mode == 'signup' %}
         عندك حساب؟ <a href="/login">ادخل</a>
       {% else %}
-        معندكش حساب؟ <a href="/signup">اعمل حساب</a>
+        معندكش حساب؟ <a href="/signup">اعمل حساب</a> · <a href="/forgot">نسيت الباسورد</a>
       {% endif %}
     </div>
   </div>

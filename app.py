@@ -283,6 +283,94 @@ def api_strip():
 
 
 # --------------------------------------------------------------------------- #
+# forgotten password: a request goes to the owner, who hands out the link
+# --------------------------------------------------------------------------- #
+RESET_MINUTES = int(os.environ.get("RESET_LINK_MINUTES", "60") or 60)
+RESET_SAID = ("لو الرقم ده متسجل عندنا، الطلب وصل للمالك وهيوصلك لينك على نفس الرقم. "
+              "لو مش متسجل، مفيش حاجة هتحصل.")
+
+
+@app.get("/forgot")
+def forgot_page():
+    token = csrf_token()
+    return csrf_page(render_template("forgot.html", app_name=APP_NAME, csrf=token,
+                                     said=""), token)
+
+
+@app.post("/forgot")
+def forgot_post():
+    if not csrf_ok():
+        token = csrf_token()
+        return csrf_page(render_template("forgot.html", app_name=APP_NAME, csrf=token,
+                                         said="الصفحة قديمة، جرّب تاني."), token, 400)
+    phone = (request.form.get("phone") or "").strip()
+    try:
+        if ensure_db():
+            found = store.user_by_phone(phone)
+            if found:
+                store.create_reset_request(found["id"], phone)
+                try:
+                    push_to_user(found["id"], "طلب استعادة باسورد",
+                                 "في طلب استعادة باسورد على حسابك، المالك هيراجع ويرسل لك لينك.",
+                                 "/account", "reset-%s" % found["id"])
+                except Exception:  # noqa: BLE001 - the notice is a bonus
+                    pass
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("reset request failed: %s", exc)
+    token = csrf_token()
+    return csrf_page(render_template("forgot.html", app_name=APP_NAME, csrf=token,
+                                     said=RESET_SAID), token)
+
+
+@app.get("/reset/<token>")
+def reset_page(token):
+    row = None
+    try:
+        row = store.reset_by_token(token)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("reset lookup failed: %s", exc)
+    live = store.reset_is_live(row)
+    t = csrf_token()
+    return csrf_page(render_template("reset.html", app_name=APP_NAME, csrf=t,
+                                     live=live, token=token, error=""), t)
+
+
+@app.post("/reset/<token>")
+def reset_post(token):
+    row = None
+    try:
+        row = store.reset_by_token(token)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("reset lookup failed: %s", exc)
+    t = csrf_token()
+    if not store.reset_is_live(row):
+        return csrf_page(render_template("reset.html", app_name=APP_NAME, csrf=t,
+                                         live=False, token=token, error=""), t, 410)
+    if not csrf_ok():
+        return csrf_page(render_template("reset.html", app_name=APP_NAME, csrf=t,
+                                         live=True, token=token,
+                                         error="الصفحة قديمة، جرّب تاني."), t, 400)
+    pw = request.form.get("password") or ""
+    pw2 = request.form.get("password2") or ""
+    if len(pw) < 8:
+        return csrf_page(render_template("reset.html", app_name=APP_NAME, csrf=t,
+                                         live=True, token=token,
+                                         error="الباسورد قصير، لازم 8 حروف أو أرقام على الأقل."), t, 400)
+    if pw != pw2:
+        return csrf_page(render_template("reset.html", app_name=APP_NAME, csrf=t,
+                                         live=True, token=token,
+                                         error="كلمتين الباسورد مش زي بعض."), t, 400)
+    try:
+        store.finish_reset(row["id"], row["user_id"], pw)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("reset failed: %s", exc)
+        return csrf_page(render_template("reset.html", app_name=APP_NAME, csrf=t,
+                                         live=True, token=token,
+                                         error="حصلت مشكلة، جرّب تاني."), t, 500)
+    return redirect("/login?reset=1")
+
+
+# --------------------------------------------------------------------------- #
 # the looks shop: each look is an accent colour plus a logo mark
 # --------------------------------------------------------------------------- #
 PRO_PRICE = int(os.environ.get("PRO_PRICE_EGP", "50") or 50)
@@ -1269,7 +1357,7 @@ def safe_next(value):
     return ""
 
 
-def auth_page(mode, error="", username="", status=200, next_url="", ref=""):
+def auth_page(mode, error="", username="", status=200, next_url="", ref="", notice=""):
     token = csrf_token()
     inviter = None
     ref = (ref or "").strip().upper()
@@ -1282,7 +1370,7 @@ def auth_page(mode, error="", username="", status=200, next_url="", ref=""):
             ref = ""
     html = render_template("auth.html", app_name=APP_NAME, mode=mode,
                            error=error, username=username, csrf=token,
-                           next=next_url or "", ref=ref, inviter=inviter,
+                           next=next_url or "", ref=ref, inviter=inviter, notice=notice,
                            invite_points=store.invite_points(), wa=wa_ready())
     resp = make_response(html, status)
     resp.set_cookie(CSRF_COOKIE, token, max_age=60 * 60 * 6,
@@ -1295,7 +1383,10 @@ def login_page():
     nxt = safe_next(request.args.get("next"))
     if current_user():
         return redirect(nxt or "/")
-    return auth_page("login", next_url=nxt)
+    notice = ""
+    if (request.args.get("reset") or "") == "1":
+        notice = "الباسورد اتغيّر. ادخل بالباسورد الجديد."
+    return auth_page("login", next_url=nxt, notice=notice)
 
 
 @app.post("/login")
@@ -1732,6 +1823,42 @@ def admin_badge_action():
     if back == "account":
         return redirect("/admin/account/%d" % uid)
     return redirect("/admin")
+
+
+@app.get("/admin/resets")
+@admin_required
+def admin_resets():
+    rows = []
+    try:
+        rows = store.reset_requests()
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("resets list failed: %s", exc)
+    base = (request.host_url or "https://saeed-net.onrender.com/").rstrip("/")
+    for r in rows:
+        r["when"] = str(r.get("created_at") or "")[:16].replace("T", " ")
+        r["expires"] = str(r.get("token_expires_at") or "")[:16].replace("T", " ")
+        r["used"] = str(r.get("used_at") or "")[:16].replace("T", " ")
+        r["link"] = (base + "/reset/" + r["token"]) if r.get("token") else ""
+        r["live"] = store.reset_is_live(r)
+    t = csrf_token()
+    return csrf_page(render_template("admin_resets.html", app_name=APP_NAME, rows=rows,
+                                     csrf=t, me=g.user, minutes=RESET_MINUTES), t)
+
+
+@app.post("/admin/reset-link")
+@admin_required
+def admin_reset_link():
+    if not csrf_ok():
+        return redirect("/admin/resets")
+    try:
+        rid = int(request.form.get("request_id") or 0)
+    except ValueError:
+        return redirect("/admin/resets")
+    try:
+        store.make_reset_token(rid, RESET_MINUTES)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("reset link failed: %s", exc)
+    return redirect("/admin/resets")
 
 
 @app.get("/admin/review")

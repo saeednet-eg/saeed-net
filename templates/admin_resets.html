@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>{{ app_name }} — طلبات الباسورد</title>
+<style>
+  :root{--bg:#000;--card:#0a0a0a;--card2:#111;--line:#171717;--txt:#fff;--muted:#8b8b8b;--dim:#6f6f6f;--accent:#c9f24d;--radius:10px}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--txt);min-height:100vh;font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+       font-size:16px;line-height:1.6;padding:18px 14px 40px;display:flex;flex-direction:column;align-items:center}
+  .wrap{width:100%;max-width:560px}
+  header{display:flex;align-items:center;gap:10px;margin:6px 0 16px}
+  .logo{width:38px;height:38px;border-radius:10px;flex:0 0 auto;object-fit:cover}
+  h1{font-size:19px;margin:0;font-weight:800}
+  .sub{color:var(--muted);font-size:12.5px;margin:2px 0 0}
+  a.back{font-size:13px;color:#9a9a9a;text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:7px 12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin-bottom:12px}
+  .who{font-weight:800}
+  .meta{color:var(--muted);font-size:12.5px;margin-top:2px}
+  .st{font-size:11.5px;border:1px solid var(--line);border-radius:99px;padding:3px 9px;color:#9a9a9a;white-space:nowrap}
+  .st.pending{color:#ffd479;border-color:rgba(255,212,121,.35)}
+  .st.live{color:#d9f78a;border-color:rgba(201,242,77,.45)}
+  .st.used{color:#7d7d7d}
+  .link{width:100%;margin-top:10px;padding:10px;border-radius:10px;border:1px solid var(--line);background:#0f0f0f;
+        color:#cfcfcf;font-size:11.5px;font-family:ui-monospace,Menlo,monospace;direction:ltr}
+  .mini{border:none;border-radius:10px;padding:9px 13px;font-size:12.5px;font-weight:800;font-family:inherit;
+        background:var(--accent);color:#0a0a0a;cursor:pointer}
+  .mini.ghost{background:var(--card2);color:var(--txt);border:1px solid var(--line);font-weight:700}
+  .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .empty{color:var(--muted);font-size:14px;text-align:center;padding:14px 0}
+  .foot{color:var(--dim);font-size:11.5px;text-align:center;margin-top:6px;line-height:1.9}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/logo.svg" alt="{{ app_name }}">
+    <div style="flex:1">
+      <h1>طلبات استعادة الباسورد</h1>
+      <p class="sub">اللينك بيشتغل مرة واحدة وبينتهي بعد {{ minutes }} دقيقة</p>
+    </div>
+    <a class="back" href="/admin">اللوحة</a>
+  </header>
+
+  {% for r in rows %}
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
+      <div>
+        <div class="who">{{ r.username or ('حساب #' ~ r.user_id) }}</div>
+        <div class="meta">الرقم: <b dir="ltr">{{ r.phone or '—' }}</b></div>
+        <div class="meta">الطلب: {{ r.when }}{% if r.used %} · اتستخدم {{ r.used }}{% elif r.token %} · ينتهي {{ r.expires }}{% endif %}</div>
+      </div>
+      {% if r.live %}<span class="st live">لينك شغال</span>
+      {% elif r.status == 'used' %}<span class="st used">اتستخدم</span>
+      {% elif r.token %}<span class="st">انتهى</span>
+      {% else %}<span class="st pending">مستني لينك</span>{% endif %}
+    </div>
+    {% if r.live and r.link %}
+      <input class="link" type="text" readonly value="{{ r.link }}" id="lnk{{ r.id }}">
+      <div class="acts">
+        <button class="mini" type="button" onclick="var f=document.getElementById('lnk{{ r.id }}');f.select();document.execCommand('copy');this.textContent='اتنسخ'">انسخ اللينك</button>
+        <form method="post" action="/admin/reset-link" style="margin:0">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="request_id" value="{{ r.id }}">
+          <button class="mini ghost" type="submit">اعمل لينك جديد</button>
+        </form>
+      </div>
+    {% else %}
+      <div class="acts">
+        <form method="post" action="/admin/reset-link" style="margin:0">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="request_id" value="{{ r.id }}">
+          <button class="mini" type="submit">اعمل لينك</button>
+        </form>
+      </div>
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="card"><div class="empty">مفيش طلبات لحد دلوقتي.</div></div>
+  {% endfor %}
+
+  <p class="foot">الطلب بيتبعت من صفحة "نسيت الباسورد" على صفحة الدخول.<br>
+    ابعت اللينك للشخص بنفسك — الموقع مش بيبعت رسايل لوحده.</p>
+</div>
+</body>
+</html>
