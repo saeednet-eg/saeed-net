@@ -6,6 +6,7 @@ Saeed net - simple self-hosted video / audio downloader.
 Paste a link, pick a quality, get the file. Built on yt-dlp + ffmpeg.
 """
 
+import datetime
 import hashlib
 import hmac
 import ipaddress
@@ -46,7 +47,8 @@ app = Flask(__name__)
 app.config["JSON_AS_ASCII"] = False
 
 SESSION_COOKIE = "sn_session"
-ADMIN_USERNAME = (os.environ.get("ADMIN_USERNAME") or "").strip().lower()
+OWNER_SETUP_TOKEN = (os.environ.get("OWNER_SETUP_TOKEN") or "").strip()
+OWNER_SETUP_EXPIRES = (os.environ.get("OWNER_SETUP_EXPIRES") or "").strip()
 CSRF_COOKIE = "sn_csrf"
 
 DB_READY = {"ok": False}
@@ -466,6 +468,13 @@ def csrf_token():
     return token
 
 
+def csrf_page(html, token, status=200):
+    resp = make_response(html, status)
+    resp.set_cookie(CSRF_COOKIE, token, max_age=60 * 60 * 6,
+                    httponly=True, secure=True, samesite="Lax", path="/")
+    return resp
+
+
 def csrf_ok():
     sent = (request.form.get("csrf") or "").strip()
     cookie = (request.cookies.get(CSRF_COOKIE) or "").strip()
@@ -545,8 +554,6 @@ def signup_post():
         user = store.create_user(username, password)
     except store.NameTaken:
         return auth_page("signup", "الاسم ده مستخدم بالفعل، جرّب اسم تاني.", username, status=409)
-    if ADMIN_USERNAME and user["username"].lower() == ADMIN_USERNAME:
-        store.set_admin(user["id"], 1)
     token = store.create_session(user["id"])
     return set_session_cookie(make_response(redirect("/")), token)
 
@@ -591,6 +598,79 @@ def account():
 
 
 # --------------------------------------------------------------------------- #
+# owner setup (single-use invitation link)
+# --------------------------------------------------------------------------- #
+def _owner_setup_state(token):
+    """Return (ok, message). Checks the token, its expiry and single use."""
+    if not OWNER_SETUP_TOKEN or not token:
+        return False, "مفيش رابط إعداد متفعّل على الموقع."
+    if not hmac.compare_digest(token, OWNER_SETUP_TOKEN):
+        return False, "الرابط غلط."
+    if OWNER_SETUP_EXPIRES:
+        try:
+            exp = datetime.datetime.fromisoformat(OWNER_SETUP_EXPIRES.replace("Z", "+00:00"))
+            if exp.tzinfo is None:
+                exp = exp.replace(tzinfo=datetime.timezone.utc)
+            if datetime.datetime.now(datetime.timezone.utc) > exp:
+                return False, "الرابط ده انتهت صلاحيته."
+        except ValueError:
+            pass
+    try:
+        if store.get_setting("owner_setup_done", "") == "1":
+            return False, "إعداد المالك خلص خلاص، الرابط ده مستعمل."
+    except Exception:  # noqa: BLE001
+        return False, "الموقع مش قادر يوصل لقاعدة البيانات دلوقتي."
+    return True, ""
+
+
+@app.get("/setup/<token>")
+def owner_setup_page(token):
+    ok, msg = _owner_setup_state(token)
+    t = csrf_token()
+    if not ok:
+        return csrf_page(render_template("setup.html", app_name=APP_NAME, token="",
+                                         message=msg, csrf=""), t, 404)
+    return csrf_page(render_template("setup.html", app_name=APP_NAME, token=token,
+                                     message="", csrf=t), t)
+
+
+@app.post("/setup/<token>")
+def owner_setup_post(token):
+    ok, msg = _owner_setup_state(token)
+    t = csrf_token()
+    if not ok:
+        return csrf_page(render_template("setup.html", app_name=APP_NAME, token="",
+                                         message=msg, csrf=""), t, 404)
+    if not csrf_ok():
+        return csrf_page(render_template("setup.html", app_name=APP_NAME, token=token,
+                                         message="الصفحة قديمة، جرّب تاني.", csrf=t), t, 400)
+    username = (request.form.get("username") or "").strip()
+    password = request.form.get("password") or ""
+    password2 = request.form.get("password2") or ""
+    if not valid_username(username):
+        return csrf_page(render_template("setup.html", app_name=APP_NAME, token=token,
+                                         csrf=t, message="الاسم لازم من 3 لـ 20 حرف، حروف أو أرقام أو _ بس."), t, 400)
+    if len(password) < 8:
+        return csrf_page(render_template("setup.html", app_name=APP_NAME, token=token,
+                                         csrf=t, message="الباسورد قصير، لازم 8 حروف أو أرقام على الأقل."), t, 400)
+    if password != password2:
+        return csrf_page(render_template("setup.html", app_name=APP_NAME, token=token,
+                                         csrf=t, message="كلمتين الباسورد مش زي بعض."), t, 400)
+    try:
+        user = store.create_user(username, password)
+    except store.NameTaken:
+        return csrf_page(render_template("setup.html", app_name=APP_NAME, token=token,
+                                         csrf=t, message="الاسم ده مستخدم بالفعل، جرّب اسم تاني."), t, 409)
+    store.set_admin(user["id"], 1)
+    try:
+        store.set_setting("owner_setup_done", "1")
+    except Exception:  # noqa: BLE001
+        app.logger.warning("could not mark owner setup done")
+    token_ = store.create_session(user["id"])
+    return set_session_cookie(make_response(redirect("/admin")), token_)
+
+
+# --------------------------------------------------------------------------- #
 # admin
 # --------------------------------------------------------------------------- #
 @app.get("/admin")
@@ -614,9 +694,10 @@ def admin_home():
         u["disabled"] = int(u.get("disabled") or 0)
     signups = store.get_setting("signups", "on")
     maxq = store.get_setting("max_quality", "1080")
-    return render_template("admin.html", app_name=APP_NAME, users=users, stats=data,
-                           search=search, signups=signups, max_quality=maxq,
-                           csrf=csrf_token(), me=g.user)
+    t = csrf_token()
+    return csrf_page(render_template("admin.html", app_name=APP_NAME, users=users, stats=data,
+                                     search=search, signups=signups, max_quality=maxq,
+                                     csrf=t, me=g.user), t)
 
 
 @app.post("/admin/user")
