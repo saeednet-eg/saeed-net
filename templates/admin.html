@@ -155,13 +155,7 @@
           <button class="mini" type="submit">عدّل النقاط</button>
         </form>
         <div class="meta">
-          <a href="/admin/account/{{ u.id }}" style="color:#9a9a9a">سجل النقاط</a>
-          <form method="post" action="/admin/badge" style="display:inline;margin:0">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
-            <input type="hidden" name="user_id" value="{{ u.id }}">
-            <input type="hidden" name="action" value="{{ 'remove' if u.badge else 'grant' }}">
-            <button class="mini" type="submit" style="margin-inline-start:8px">{{ 'شيل التوثيق' if u.badge else 'وثّق الحساب' }}</button>
-          </form>
+          <a href="/admin/account/{{ u.id }}" style="color:#9a9a9a">سجل النقاط{{ ' · التوثيق' if u.badge else '' }}</a>
         </div>
       </div>
       <div class="acts">
