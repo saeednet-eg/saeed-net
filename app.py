@@ -1852,14 +1852,26 @@ PLAYLIST_QUALITIES = [("0", "أفضل جودة"), ("1080", "1080p"), ("720", "72
                       ("480", "480p"), ("360", "360p"), ("audio", "صوت MP3")]
 
 
+def _entry_title(entry):
+    """Some sites give no title in a flat list; the link's last part is a good stand-in."""
+    t = (entry.get("title") or "").strip()
+    if t:
+        return t[:120]
+    link = (entry.get("url") or entry.get("webpage_url") or "").strip()
+    seg = link.rstrip("/").split("/")[-1].split("?")[0]
+    seg = seg.replace("-", " ").replace("_", " ").strip()
+    return seg[:120] or "بدون اسم"
+
+
 def playlist_payload(url, info):
     entries = [e for e in (info.get("entries") or []) if e]
     if not entries:
         return {"ok": False, "error": "اللينك ده قائمة تشغيل فاضية."}
-    title = info.get("title") or "قائمة تشغيل"
+    title = info.get("title") or info.get("album") or "قائمة تشغيل"
     shown = entries[:max(1, PLAYLIST_MAX)]
-    items = [{"title": (e.get("title") or "")[:120],
-              "duration": human_time(e.get("duration") or 0)} for e in shown]
+    items = [{"title": _entry_title(e),
+              "duration": human_time(e.get("duration")) if e.get("duration") else ""}
+             for e in shown]
     qualities = [{"key": k, "label": lab, "size": "—", "approx": False}
                  for k, lab in PLAYLIST_QUALITIES]
     return {"ok": True, "is_playlist": True, "url": url, "title": title,
