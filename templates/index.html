@@ -110,6 +110,12 @@
   .clipHint.hidden{display:none}
   .clipHint button{background:none; border:none; color:var(--accent); font-family:inherit;
                    font-size:12px; font-weight:700; padding:0; cursor:pointer}
+  .strip{display:flex; align-items:center; gap:7px; font-size:12px; color:#8b8b8b;
+         margin:0 0 12px; flex-wrap:wrap}
+  .strip .dot{color:#3a3a3a}
+  .strip #stripClock{color:#c9c9c9; font-variant-numeric:tabular-nums}
+  .strip #stripWeather{color:#c9c9c9}
+  .strip .hidden{display:none}
   .proBadge{display:inline-block;background:var(--accent);color:#0a0a0a;font-size:10.5px;font-weight:900;
             padding:2px 7px;border-radius:5px;vertical-align:middle;letter-spacing:.5px}
   .bellLink{display:inline-flex;align-items:center;gap:5px;position:relative}
@@ -130,6 +136,13 @@
 <body>
 {% include "_splash.html" %}
 <div class="wrap">
+  <div class="strip" id="strip">
+    <span id="stripDate">—</span>
+    <span class="dot">·</span>
+    <span id="stripClock" dir="ltr">—</span>
+    <span class="dot">·</span>
+    <span id="stripWeather" class="hidden">—</span>
+  </div>
   <header>
     <img class="logo" src="/logo.svg" alt="نزّلها">
     <div style="flex:1">
@@ -691,6 +704,42 @@ if ("serviceWorker" in navigator) {
   });
 }
 loadJobs(); setInterval(loadJobs, 4000);
+
+/* ---- date, clock and Cairo weather ---- */
+(function stripBar() {
+  const dEl = $("stripDate"), cEl = $("stripClock"), wEl = $("stripWeather");
+  if (!dEl || !cEl) return;
+  const TZ = "Africa/Cairo";
+  function paintDate() {
+    try {
+      dEl.textContent = new Intl.DateTimeFormat("ar-EG", {
+        weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: TZ
+      }).format(new Date());
+    } catch (e) { dEl.textContent = ""; }
+  }
+  function paintClock() {
+    try {
+      cEl.textContent = new Intl.DateTimeFormat("ar-EG", {
+        hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true, timeZone: TZ
+      }).format(new Date());
+    } catch (e) { cEl.textContent = ""; }
+  }
+  const WEATHER = {
+    0: "صافي", 1: "صافي غالباً", 2: "غيوم خفيفة", 3: "غايم",
+    45: "شبورة", 48: "شبورة متجمدة", 51: "رش خفيف", 53: "رش", 55: "رش غزير",
+    61: "مطر خفيف", 63: "مطر", 65: "مطر غزير", 71: "تلج خفيف", 73: "تلج", 75: "تلج غزير",
+    80: "زخات مطر", 81: "زخات قوية", 82: "زخات عنيفة", 95: "رعد وبرق", 96: "رعد وبرق وتلج",
+  };
+  paintDate(); paintClock();
+  setInterval(paintClock, 1000);
+  setInterval(paintDate, 60000);
+  fetch("/api/strip").then(function (r) { return r.json(); }).then(function (d) {
+    if (!d || d.temp === null || d.temp === undefined) return;
+    const label = WEATHER[d.code] || "";
+    wEl.textContent = (d.city || "القاهرة") + " " + Math.round(d.temp) + "°" + (label ? " " + label : "");
+    wEl.classList.remove("hidden");
+  }).catch(function () { /* no weather: date and clock are enough */ });
+})();
 
 /* ---- a link already in the clipboard when the app opens ---- */
 (function clipboardFill() {

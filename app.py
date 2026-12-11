@@ -182,6 +182,41 @@ def login_code_post():
 
 
 # --------------------------------------------------------------------------- #
+# the little strip at the top: date, clock and Cairo weather
+# --------------------------------------------------------------------------- #
+WEATHER_CACHE = {"at": 0, "data": {}}
+WEATHER_TTL = 900  # 15 minutes
+
+
+def cairo_weather():
+    """Open-Meteo needs no key. Cached for 15 minutes so we do not hammer it."""
+    now_ts = time.time()
+    if WEATHER_CACHE["data"] and now_ts - WEATHER_CACHE["at"] < WEATHER_TTL:
+        return WEATHER_CACHE["data"]
+    import urllib.request
+    url = ("https://api.open-meteo.com/v1/forecast?latitude=30.0444&longitude=31.2357"
+           "&current=temperature_2m,weather_code&timezone=Africa%2FCairo")
+    try:
+        with urllib.request.urlopen(url, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace") or "{}")
+        cur = data.get("current") or {}
+        out = {"temp": cur.get("temperature_2m"), "code": cur.get("weather_code")}
+        if out["temp"] is not None:
+            WEATHER_CACHE["at"] = now_ts
+            WEATHER_CACHE["data"] = out
+            return out
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("weather failed: %s", str(exc)[:120])
+    return WEATHER_CACHE["data"] or {}
+
+
+@app.get("/api/strip")
+def api_strip():
+    w = cairo_weather()
+    return jsonify({"ok": True, "city": "القاهرة", "temp": w.get("temp"), "code": w.get("code")})
+
+
+# --------------------------------------------------------------------------- #
 # the looks shop: each look is an accent colour plus a logo mark
 # --------------------------------------------------------------------------- #
 PRO_PRICE = int(os.environ.get("PRO_PRICE_EGP", "50") or 50)
@@ -2472,7 +2507,8 @@ def admin_sections_save():
 
 
 GUEST_COOKIE = "sn_guest"
-GUEST_PATHS = ("/api/info", "/api/download", "/api/job/", "/api/jobs", "/api/file/")
+GUEST_PATHS = ("/api/info", "/api/download", "/api/job/", "/api/jobs", "/api/file/",
+               "/api/strip")
 
 
 def guest_id():
