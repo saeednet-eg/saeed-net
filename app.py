@@ -1566,6 +1566,13 @@ SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "egypttelcome@gmail.com").strip(
 SUPPORT_WHATSAPP = os.environ.get("SUPPORT_WHATSAPP", "201287083997").strip()
 
 
+@app.get("/qr")
+def qr_page():
+    t = csrf_token()
+    return csrf_page(render_template("qr.html", app_name=APP_NAME,
+                                     site_url=request.host_url.rstrip("/"), csrf=t), t)
+
+
 @app.get("/leaderboard")
 def leaderboard_page():
     user = current_user()
