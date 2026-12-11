@@ -36,7 +36,7 @@
   .btn{display:flex;align-items:center;justify-content:center;width:100%;margin-top:12px;padding:13px;
        border:none;border-radius:13px;background:var(--accent);
        color:#0a0a0a;font-size:15px;font-weight:800;font-family:inherit;cursor:pointer}
-  input[type=text],select{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);
+  input[type=text],input[type=number],select{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);
        background:#0f0f0f;color:var(--txt);font-size:15px;font-family:inherit}
   label{display:block;font-size:12.5px;color:var(--muted);margin:10px 0 6px}
   .switch{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0}
@@ -47,11 +47,12 @@
   .search button{white-space:nowrap;padding:12px 14px;border-radius:12px;border:1px solid var(--line);
        background:var(--card2);color:var(--txt);font-weight:700;font-family:inherit;font-size:14px}
 </style>
+<link rel="stylesheet" href="/theme.css">
 </head>
 <body>
 <div class="wrap">
   <header>
-    <img class="logo" src="/static/icon-192.png" alt="نزّلها" style="object-fit:cover">
+    <img class="logo" src="/logo.svg" alt="نزّلها" style="object-fit:cover">
     <div style="flex:1">
       <h1>لوحة المالك</h1>
       <p class="sub">{{ me.username }}</p>
@@ -66,6 +67,8 @@
       <div class="stat"><b>{{ stats.downloads_total }}</b><span>إجمالي التحميلات</span></div>
       <div class="stat"><b>{{ stats.downloads_today }}</b><span>تحميلات النهاردة</span></div>
       <div class="stat"><b>{{ stats.downloads_week }}</b><span>آخر 7 أيام</span></div>
+      <div class="stat"><b>{{ stats.invites }}</b><span>دعوات ناجحة</span></div>
+      <div class="stat"><b>{{ stats.points }}</b><span>نقاط متداولة</span></div>
     </div>
     {% if stats.top %}
     <div style="margin-top:12px" class="meta">أكتر المواقع استخدامًا:
@@ -93,6 +96,19 @@
   </div>
 
   <div class="card">
+    <h2>الدعوات والنقاط</h2>
+    <form method="post" action="/admin/settings">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="signups" value="{{ signups }}">
+      <input type="hidden" name="max_quality" value="{{ max_quality }}">
+      <label for="invite_points">نقاط لكل حد يسجل بكود دعوة</label>
+      <input id="invite_points" name="invite_points" type="number" min="0" max="1000" value="{{ invite_points }}">
+      <button class="btn" type="submit">حفظ النقاط</button>
+    </form>
+    <p class="meta" style="margin-top:10px">أشكال المتجر أسعارها ثابتة في الكود (من 20 لـ 50 نقطة). النقاط مش بتتصرف غير في المتجر.</p>
+  </div>
+
+  <div class="card">
     <h2>الحسابات ({{ users|length }})</h2>
     <form class="search" method="get" action="/admin">
       <input type="text" name="q" value="{{ search }}" placeholder="دوّر باسم المستخدم">
@@ -106,6 +122,7 @@
           {% if u.disabled %}<span class="tag off">متوقف</span>{% endif %}
         </div>
         <div class="meta">اتعمل {{ u.when }} · {{ u.downloads }} تحميل · آخر تحميل {{ u.last }}</div>
+        <div class="meta">كود: <b dir="ltr">{{ u.code or '—' }}</b> · {{ u.points }} نقطة · دعا {{ u.invited }} · شكله: {{ u.look }}</div>
       </div>
       <div class="acts">
         {% if not u.is_admin %}

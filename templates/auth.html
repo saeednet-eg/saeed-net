@@ -27,16 +27,19 @@
   .btn:active{transform:scale(.985)}
   .err{background:rgba(255,107,107,.1);border:1px solid rgba(255,107,107,.35);color:#ffb3b3;padding:11px 13px;
        border-radius:12px;font-size:14px;margin-bottom:4px}
+  .invite{background:rgba(201,242,77,.08);border:1px solid rgba(201,242,77,.35);color:#d9f78a;
+       padding:11px 13px;border-radius:12px;font-size:13.5px;margin-bottom:12px}
   .switch{text-align:center;margin-top:16px;font-size:14px;color:var(--muted)}
   .switch a{color:var(--accent);text-decoration:none;font-weight:700}
   .note{color:var(--muted);font-size:12.5px;margin-top:14px;text-align:center}
 </style>
+<link rel="stylesheet" href="/theme.css">
 </head>
 <body>
 {% include "_splash.html" %}
 <div class="wrap">
   <header>
-    <img class="logo" src="/static/icon-192.png" alt="نزّلها" style="object-fit:cover">
+    <img class="logo" src="/logo.svg" alt="نزّلها" style="object-fit:cover">
     <div>
       <h1>{{ app_name }}</h1>
       <p class="sub">حمّل فيديو أو صوت من أي موقع بجودة تختارها</p>
@@ -45,8 +48,12 @@
 
   <div class="card">
     {% if error %}<div class="err">{{ error }}</div>{% endif %}
+    {% if ref and inviter %}
+    <div class="invite">دعوة من <b>{{ inviter.username }}</b> — لو سجلت بيها هتاخد {{ invite_points }} نقطة</div>
+    {% endif %}
     <form method="post" action="{{ '/signup' if mode == 'signup' else '/login' }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if ref %}<input type="hidden" name="ref" value="{{ ref }}">{% endif %}
       {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
       <label for="username">الاسم</label>
       <input id="username" name="username" type="text" inputmode="text" autocomplete="username"

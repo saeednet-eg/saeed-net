@@ -56,12 +56,76 @@ CSRF_COOKIE = "sn_csrf"
 DB_READY = {"ok": False}
 
 
+# --------------------------------------------------------------------------- #
+# the looks shop: each look is an accent colour plus a logo mark
+# --------------------------------------------------------------------------- #
+THEMES = [
+    {"id": "lemon", "name": "لموني", "price": 0, "glyph": "arrow",
+     "accent": "#c9f24d", "accent_d": "#b6dd42", "bg": "#000000",
+     "card": "#0a0a0a", "card2": "#111111", "line": "#171717"},
+    {"id": "mint", "name": "نعناعي", "price": 20, "glyph": "wave",
+     "accent": "#5ef2c0", "accent_d": "#49d6a8", "bg": "#000000",
+     "card": "#07100d", "card2": "#0c1714", "line": "#14231e"},
+    {"id": "ice", "name": "أزرق تلج", "price": 20, "glyph": "bolt",
+     "accent": "#7cd4ff", "accent_d": "#63bfe8", "bg": "#000000",
+     "card": "#070d12", "card2": "#0b141b", "line": "#13202a"},
+    {"id": "rose", "name": "وردي", "price": 30, "glyph": "heart",
+     "accent": "#ff8fb1", "accent_d": "#e97a9b", "bg": "#000000",
+     "card": "#0d0708", "card2": "#150c0f", "line": "#241318"},
+    {"id": "sunset", "name": "غروب", "price": 40, "glyph": "star",
+     "accent": "#ffb066", "accent_d": "#e89a52", "bg": "#000000",
+     "card": "#0d0a06", "card2": "#15100a", "line": "#241a10"},
+    {"id": "mono", "name": "أبيض وأسود", "price": 50, "glyph": "grid",
+     "accent": "#f2f2f2", "accent_d": "#d8d8d8", "bg": "#000000",
+     "card": "#0b0b0b", "card2": "#141414", "line": "#242424"},
+]
+THEME_BY_ID = {t["id"]: t for t in THEMES}
+DEFAULT_THEME = THEMES[0]
+
+
+def theme_for(user):
+    """The look this user picked, if they own it; the free one otherwise."""
+    if not user:
+        return DEFAULT_THEME
+    tid = (user.get("active_theme") or "").strip()
+    return THEME_BY_ID.get(tid, DEFAULT_THEME)
+
+
+def theme_for_request():
+    user = getattr(g, "user", None)
+    if not user:
+        return DEFAULT_THEME
+    tid = (user.get("active_theme") or "").strip()
+    return THEME_BY_ID.get(tid, DEFAULT_THEME)
+
+
+GLYPH_PATHS = {
+    "arrow": '<path d="M60 40v44m0 0L44 68m16 16l16-16M40 116h40" fill="none" '
+             'stroke="#0a0a0a" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>',
+    "bolt": '<path d="M76 34L46 86h22l-4 40 30-52H72z" fill="#0a0a0a"/>',
+    "wave": '<g fill="#0a0a0a"><rect x="44" y="72" width="10" height="28" rx="5"/>'
+            '<rect x="61" y="56" width="10" height="60" rx="5"/>'
+            '<rect x="78" y="44" width="10" height="84" rx="5"/>'
+            '<rect x="95" y="64" width="10" height="44" rx="5"/></g>',
+    "heart": '<path d="M78 112C58 96 44 86 44 70c0-11 9-20 20-20 7 0 12 4 14 8 2-4 7-8 14-8 11 0 20 9 20 20 0 16-14 26-34 42z" fill="#0a0a0a"/>',
+    "star": '<path d="M78 36l12 26 28 4-20 20 5 28-25-13-25 13 5-28-20-20 28-4z" fill="#0a0a0a"/>',
+    "grid": '<g fill="#0a0a0a"><rect x="44" y="44" width="28" height="28" rx="7"/>'
+            '<rect x="84" y="44" width="28" height="28" rx="7"/>'
+            '<rect x="44" y="84" width="28" height="28" rx="7"/>'
+            '<rect x="84" y="84" width="28" height="28" rx="7"/></g>',
+}
+
+
 def ensure_db():
     """Create the tables on first use; a cold Postgres can be slow to answer."""
     if DB_READY["ok"]:
         return True
     try:
         store.init()
+        try:
+            store.backfill_invite_codes()
+        except Exception as exc:  # noqa: BLE001 - codes are created lazily too
+            app.logger.warning("invite code backfill failed: %s", exc)
         DB_READY["ok"] = True
     except Exception as exc:  # noqa: BLE001
         app.logger.warning("database not ready: %s", exc)
@@ -481,7 +545,10 @@ def current_user():
         full = store.user_by_id(user["id"]) or {}
         user = {"id": user["id"], "username": user["username"],
                 "is_admin": int(full.get("is_admin") or 0),
-                "disabled": int(full.get("disabled") or 0)}
+                "disabled": int(full.get("disabled") or 0),
+                "points": int(full.get("points") or 0),
+                "invite_code": full.get("invite_code") or "",
+                "active_theme": full.get("active_theme") or ""}
         if user["disabled"]:
             try:
                 store.delete_session(token)
@@ -545,11 +612,21 @@ def safe_next(value):
     return ""
 
 
-def auth_page(mode, error="", username="", status=200, next_url=""):
+def auth_page(mode, error="", username="", status=200, next_url="", ref=""):
     token = csrf_token()
+    inviter = None
+    ref = (ref or "").strip().upper()
+    if ref and mode == "signup":
+        try:
+            inviter = store.user_by_invite_code(ref)
+        except Exception:  # noqa: BLE001
+            inviter = None
+        if not inviter:
+            ref = ""
     html = render_template("auth.html", app_name=APP_NAME, mode=mode,
                            error=error, username=username, csrf=token,
-                           next=next_url or "")
+                           next=next_url or "", ref=ref, inviter=inviter,
+                           invite_points=store.invite_points())
     resp = make_response(html, status)
     resp.set_cookie(CSRF_COOKIE, token, max_age=60 * 60 * 6,
                     httponly=True, secure=True, samesite="Lax", path="/")
@@ -584,13 +661,15 @@ def login_post():
 def signup_page():
     if current_user():
         return redirect("/")
-    return auth_page("signup")
+    ref = (request.args.get("ref") or request.args.get("code") or "").strip().upper()
+    return auth_page("signup", ref=ref)
 
 
 @app.post("/signup")
 def signup_post():
+    ref = (request.form.get("ref") or "").strip().upper()
     if not csrf_ok():
-        return auth_page("signup", "الصفحة قديمة، جرّب تاني.", status=400)
+        return auth_page("signup", "الصفحة قديمة، جرّب تاني.", status=400, ref=ref)
     username = (request.form.get("username") or "").strip()
     password = request.form.get("password") or ""
     password2 = request.form.get("password2") or ""
@@ -607,7 +686,14 @@ def signup_post():
     try:
         user = store.create_user(username, password)
     except store.NameTaken:
-        return auth_page("signup", "الاسم ده مستخدم بالفعل، جرّب اسم تاني.", username, status=409)
+        return auth_page("signup", "الاسم ده مستخدم بالفعل، جرّب اسم تاني.", username, status=409, ref=ref)
+    try:
+        store.ensure_invite_code(user["id"])
+        inviter = store.user_by_invite_code(ref) if ref else None
+        if inviter:
+            store.attribute_invite(user["id"], inviter["id"])
+    except Exception as exc:  # noqa: BLE001 - a failed invite must not block signup
+        app.logger.warning("invite attribution failed: %s", exc)
     token = store.create_session(user["id"])
     return set_session_cookie(make_response(redirect("/")), token)
 
@@ -642,13 +728,131 @@ def account():
         row["size_h"] = human_size(size) if size else "—"
         stamp = str(row.get("created_at") or "")
         row["when"] = stamp[:10]
+    invite = {"code": "", "points": 0, "invited": 0, "active_theme": ""}
+    try:
+        invite = store.invite_summary(user["id"])
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("invite summary failed: %s", exc)
+    invite["link"] = "%s/signup?ref=%s" % (request.host_url.rstrip("/"), invite["code"])
+    invite["per"] = store.invite_points()
+    invite["look"] = theme_for(user)["name"]
     token = csrf_token()
     html = render_template("account.html", app_name=APP_NAME, username=user["username"],
-                           history=rows, csrf=token)
+                           history=rows, csrf=token, invite=invite)
     resp = make_response(html)
     resp.set_cookie(CSRF_COOKIE, token, max_age=60 * 60 * 6,
                     httponly=True, secure=True, samesite="Lax", path="/")
     return resp
+
+
+# --------------------------------------------------------------------------- #
+# looks shop: unlock with invite points, then apply
+# --------------------------------------------------------------------------- #
+@app.get("/theme.css")
+def theme_css():
+    t = theme_for(current_user())
+    body = (":root{--accent:%s;--accent-d:%s;--bg:%s;--card:%s;--card2:%s;--line:%s}"
+            % (t["accent"], t["accent_d"], t["bg"], t["card"], t["card2"], t["line"]))
+    resp = make_response(body, 200)
+    resp.headers["Content-Type"] = "text/css; charset=utf-8"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/logo.svg")
+def logo_svg():
+    return _logo_response(theme_for(current_user()))
+
+
+@app.get("/logo/<tid>.svg")
+def logo_svg_for(tid):
+    return _logo_response(THEME_BY_ID.get(tid) or theme_for(current_user()))
+
+
+def _logo_response(t):
+    glyph = GLYPH_PATHS.get(t["glyph"], GLYPH_PATHS["arrow"])
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 156 156" width="156" '
+           'height="156"><rect width="156" height="156" rx="34" fill="%s"/>%s</svg>'
+           % (t["accent"], glyph))
+    resp = make_response(svg, 200)
+    resp.headers["Content-Type"] = "image/svg+xml; charset=utf-8"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/store")
+def store_page():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    owned = set()
+    try:
+        store.ensure_invite_code(user["id"])
+        owned = store.owned_themes(user["id"])
+        user = current_user()
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("store data failed: %s", exc)
+    active = (user.get("active_theme") or "").strip() or DEFAULT_THEME["id"]
+    looks = []
+    for t in THEMES:
+        looks.append({"id": t["id"], "name": t["name"], "price": t["price"],
+                      "accent": t["accent"], "glyph": t["glyph"],
+                      "free": t["price"] == 0,
+                      "owned": t["price"] == 0 or t["id"] in owned,
+                      "active": t["id"] == active})
+    msg = (request.args.get("msg") or "").strip()
+    token = csrf_token()
+    return csrf_page(render_template("store.html", app_name=APP_NAME, looks=looks,
+                                     points=int(user.get("points") or 0),
+                                     invite_code=user.get("invite_code") or "",
+                                     per=store.invite_points(), msg=msg, csrf=token), token)
+
+
+@app.post("/store/buy")
+def store_buy():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    if not csrf_ok():
+        return redirect("/store?msg=csrf")
+    tid = (request.form.get("theme_id") or "").strip()
+    t = THEME_BY_ID.get(tid)
+    if not t or t["price"] <= 0:
+        return redirect("/store?msg=unknown")
+    try:
+        ok, why, _left = store.unlock_theme(user["id"], tid, t["price"])
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("unlock failed: %s", exc)
+        return redirect("/store?msg=error")
+    if not ok:
+        return redirect("/store?msg=" + ("poor" if why == "poor" else why))
+    try:
+        store.set_active_theme(user["id"], tid)
+    except Exception:  # noqa: BLE001
+        pass
+    return redirect("/store?msg=bought")
+
+
+@app.post("/store/apply")
+def store_apply():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    if not csrf_ok():
+        return redirect("/store?msg=csrf")
+    tid = (request.form.get("theme_id") or "").strip()
+    t = THEME_BY_ID.get(tid)
+    if not t:
+        return redirect("/store?msg=unknown")
+    try:
+        owned = store.owned_themes(user["id"])
+        if t["price"] > 0 and tid not in owned:
+            return redirect("/store?msg=locked")
+        store.set_active_theme(user["id"], tid)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("apply theme failed: %s", exc)
+        return redirect("/store?msg=error")
+    return redirect("/store?msg=applied")
 
 
 # --------------------------------------------------------------------------- #
@@ -1056,10 +1260,12 @@ def admin_home():
     search = (request.args.get("q") or "").strip()
     users = []
     data = {"users": 0, "downloads_total": 0, "downloads_today": 0,
-            "downloads_week": 0, "top": []}
+            "downloads_week": 0, "top": [], "invites": 0, "points": 0}
     try:
         users = store.list_users(search)
         data = store.stats()
+        data["invites"] = store.invites_total()
+        data["points"] = store.points_total()
     except Exception as exc:  # noqa: BLE001
         app.logger.warning("admin data failed: %s", exc)
     for u in users:
@@ -1069,12 +1275,17 @@ def admin_home():
         u["downloads"] = int(u.get("downloads") or 0)
         u["is_admin"] = int(u.get("is_admin") or 0)
         u["disabled"] = int(u.get("disabled") or 0)
+        u["points"] = int(u.get("points") or 0)
+        u["invited"] = int(u.get("invited") or 0)
+        u["code"] = u.get("invite_code") or ""
+        u["look"] = THEME_BY_ID.get((u.get("active_theme") or ""), DEFAULT_THEME)["name"]
     signups = store.get_setting("signups", "on")
     maxq = store.get_setting("max_quality", "1080")
+    per = store.invite_points()
     t = csrf_token()
     return csrf_page(render_template("admin.html", app_name=APP_NAME, users=users, stats=data,
                                      search=search, signups=signups, max_quality=maxq,
-                                     csrf=t, me=g.user), t)
+                                     invite_points=per, csrf=t, me=g.user), t)
 
 
 @app.post("/admin/user")
@@ -1111,6 +1322,11 @@ def admin_settings():
     if maxq not in ("1080", "720", "480", "360"):
         maxq = "1080"
     store.set_setting("max_quality", maxq)
+    try:
+        per = int(request.form.get("invite_points") or 10)
+    except ValueError:
+        per = 10
+    store.set_setting("invite_points", max(0, min(1000, per)))
     return redirect("/admin")
 
 

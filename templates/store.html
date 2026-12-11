@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>{{ app_name }} — المتجر</title>
+<style>
+  :root{--bg:#000;--card:#0a0a0a;--card2:#111;--line:#171717;--txt:#fff;--muted:#8b8b8b;--dim:#6f6f6f;--accent:#c9f24d;--accent-d:#b6dd42;--danger:#ff6b6b;--radius:10px}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--txt);min-height:100vh;font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+       font-size:16px;line-height:1.6;padding:18px 14px 40px;display:flex;flex-direction:column;align-items:center}
+  .wrap{width:100%;max-width:560px}
+  header{display:flex;align-items:center;gap:10px;margin:6px 0 14px}
+  .logo{width:38px;height:38px;border-radius:10px;flex:0 0 auto;display:block}
+  h1{font-size:20px;margin:0;font-weight:800}
+  .sub{color:var(--muted);font-size:13px;margin:0}
+  nav{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+  nav a{font-size:13px;color:#9a9a9a;text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:7px 13px;background:var(--card)}
+  nav a.on{color:#0a0a0a;background:var(--accent);border-color:var(--accent);font-weight:800}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:13px}
+  .pts{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .pts b{font-size:30px;font-weight:900;color:var(--accent);line-height:1.1}
+  .pts span{color:var(--muted);font-size:12.5px;display:block}
+  .code{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding:11px 13px;
+        border:1px dashed rgba(255,255,255,.14);border-radius:12px;background:var(--card2)}
+  .code b{font-family:ui-monospace,Menlo,monospace;font-size:17px;letter-spacing:1.5px;direction:ltr}
+  .hint{color:var(--muted);font-size:12.5px;margin-top:9px}
+  .msg{padding:11px 13px;border-radius:12px;font-size:14px;margin-bottom:12px;border:1px solid var(--line);background:var(--card2)}
+  .msg.ok{color:#d9f78a;border-color:rgba(201,242,77,.4);background:rgba(201,242,77,.08)}
+  .msg.bad{color:#ffb3b3;border-color:rgba(255,107,107,.35);background:rgba(255,107,107,.08)}
+  .look{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+  .look:last-child{border-bottom:none}
+  .look img{width:46px;height:46px;border-radius:12px;flex:0 0 auto;display:block}
+  .look .nm{font-weight:800;font-size:15px}
+  .look .st{color:var(--muted);font-size:12.5px}
+  .act{margin-inline-start:auto}
+  .btn{border:none;border-radius:12px;padding:10px 14px;font-size:13.5px;font-weight:800;font-family:inherit;
+       background:var(--accent);color:#0a0a0a;cursor:pointer;white-space:nowrap}
+  .btn.ghost{background:var(--card2);color:var(--txt);border:1px solid var(--line);font-weight:700}
+  .btn.off{background:var(--card2);color:#d9f78a;border:1px solid rgba(201,242,77,.35);font-weight:800}
+  .foot{color:var(--dim);font-size:12px;text-align:center;margin-top:8px}
+</style>
+<link rel="stylesheet" href="/theme.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/logo.svg" alt="{{ app_name }}">
+    <div style="flex:1">
+      <h1>المتجر</h1>
+      <p class="sub">بدّل شكل التطبيق بنقاطك</p>
+    </div>
+  </header>
+
+  <nav>
+    <a href="/">تحميل جديد</a>
+    <a href="/files">ملفاتي</a>
+    <a href="/store" class="on">المتجر</a>
+    <a href="/account">حسابي</a>
+    <a href="/updates">التحديثات</a>
+  </nav>
+
+  {% set m = msg %}
+  {% if m == 'bought' %}<div class="msg ok">اتفتح خلاص، وبنيناه على طول. اختار "استخدم" لو حبيت ترجعله.</div>{% endif %}
+  {% if m == 'applied' %}<div class="msg ok">الشكل اتغيّر. هتشوفه في كل الصفحات دلوقتي.</div>{% endif %}
+  {% if m == 'poor' %}<div class="msg bad">نقاطك مش كفاية للشكل ده. اعزم حد بكودك وخد نقاط.</div>{% endif %}
+  {% if m == 'locked' %}<div class="msg bad">الشكل ده مقفول، لازم تفتحه بالنقاط الأول.</div>{% endif %}
+  {% if m == 'owned' %}<div class="msg">الشكل ده عندك خلاص.</div>{% endif %}
+  {% if m == 'error' %}<div class="msg bad">حصلت مشكلة، جرّب تاني.</div>{% endif %}
+  {% if m == 'unknown' %}<div class="msg bad">الشكل ده مش موجود.</div>{% endif %}
+  {% if m == 'csrf' %}<div class="msg bad">الصفحة قديمة، جرّب تاني.</div>{% endif %}
+
+  <div class="card">
+    <div class="pts">
+      <div>
+        <b>{{ points }}</b>
+        <span>نقطة عندك</span>
+      </div>
+      <div style="text-align:left">
+        <span>كل حد يسجل بكودك</span>
+        <span style="color:var(--accent);font-weight:800">+{{ per }} نقطة</span>
+      </div>
+    </div>
+    {% if invite_code %}
+    <div class="code">
+      <span style="color:var(--muted);font-size:12.5px">كود الدعوة</span>
+      <b>{{ invite_code }}</b>
+    </div>
+    {% endif %}
+    <p class="hint">النقاط بتتجمع من الدعوات بس، والشكل اللي بتفتحه بيفضل عندك للأبد.</p>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:800;margin-bottom:4px">أشكال التطبيق</div>
+    {% for l in looks %}
+    <div class="look">
+      <img src="/logo/{{ l.id }}.svg" alt="">
+      <div>
+        <div class="nm">{{ l.name }}</div>
+        <div class="st">
+          {% if l.active %}شغال دلوقتي
+          {% elif l.free %}مجاني
+          {% elif l.owned %}مفتوح عندك
+          {% else %}{{ l.price }} نقطة{% endif %}
+        </div>
+      </div>
+      <div class="act">
+        {% if l.active %}
+          <button class="btn off" type="button" disabled>مستخدم</button>
+        {% elif l.owned %}
+          <form method="post" action="/store/apply" style="margin:0">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="theme_id" value="{{ l.id }}">
+            <button class="btn ghost" type="submit">استخدم</button>
+          </form>
+        {% else %}
+          <form method="post" action="/store/buy" style="margin:0">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="theme_id" value="{{ l.id }}">
+            <button class="btn" type="submit">افتح بـ {{ l.price }}</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <p class="foot">الشكل بيغيّر لون الموقع والأيقونة جواه. أيقونة الموبايل نفسها بتتغير مع تحديث التطبيق.</p>
+</div>
+</body>
+</html>

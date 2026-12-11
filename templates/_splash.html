@@ -1,7 +1,7 @@
 {# Opening splash: once per session, ~0.9s, never blocks the page, respects reduced motion. #}
 <div id="snSplash" aria-hidden="true">
   <div class="snSplashInner">
-    <img src="/static/icon-192.png" alt="">
+    <img src="/logo.svg" alt="">
     <div class="snSplashName">{{ app_name }}</div>
   </div>
 </div>
@@ -22,6 +22,7 @@
   #snSplash .snSplashInner,#snSplash .snSplashName{animation:none;opacity:1;transform:none}
 }
 </style>
+<link rel="stylesheet" href="/theme.css">
 <script>
 (function(){
   var el=document.getElementById('snSplash');

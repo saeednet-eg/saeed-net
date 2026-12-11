@@ -105,6 +105,21 @@ def init():
             run(f"ALTER TABLE history ADD COLUMN {col} {kind}")
         except Exception:  # noqa: BLE001 - the column is already there
             pass
+    # invites and the points shop
+    for col, kind in (("invite_code", "TEXT"), ("points", "INTEGER DEFAULT 0"),
+                      ("invited_by", "INTEGER"), ("active_theme", "TEXT")):
+        try:
+            run(f"ALTER TABLE users ADD COLUMN {col} {kind}")
+        except Exception:  # noqa: BLE001 - the column is already there
+            pass
+    try:
+        run("CREATE UNIQUE INDEX IF NOT EXISTS users_invite_code_idx "
+            "ON users (invite_code)")
+    except Exception:  # noqa: BLE001 - index already exists or old rows clash
+        pass
+    run(f"CREATE TABLE IF NOT EXISTS unlocks ("
+        f"id {idcol}, user_id INTEGER NOT NULL, theme_id TEXT NOT NULL, "
+        f"created_at TEXT NOT NULL)")
 
 
 # --------------------------------------------------------------------------- #
@@ -149,7 +164,9 @@ def create_user(username, password):
 
 def find_user(username):
     return run("SELECT id, username, pw, COALESCE(is_admin,0) AS is_admin, "
-               "COALESCE(disabled,0) AS disabled FROM users WHERE username = %s",
+               "COALESCE(disabled,0) AS disabled, invite_code, "
+               "COALESCE(points,0) AS points, COALESCE(active_theme,'') AS active_theme "
+               "FROM users WHERE username = %s",
                ((username or "").strip().lower(),), fetch="one")
 
 
@@ -212,18 +229,23 @@ def set_admin(user_id, flag=1):
 
 
 def user_by_id(user_id):
-    return run("SELECT id, username, pw, is_admin, disabled, created_at FROM users "
+    return run("SELECT id, username, pw, is_admin, disabled, created_at, invite_code, "
+               "COALESCE(points,0) AS points, invited_by, active_theme FROM users "
                "WHERE id = %s", (user_id,), fetch="one")
 
 
 def list_users(search="", limit=200):
-    base = ("SELECT u.id, u.username, u.is_admin, u.disabled, u.created_at, "
+    base = ("SELECT u.id, u.username, u.is_admin, u.disabled, u.created_at, u.invite_code, "
+            "COALESCE(u.points,0) AS points, u.active_theme, "
+            "(SELECT COUNT(*) FROM users i WHERE i.invited_by = u.id) AS invited, "
             "COUNT(h.id) AS downloads, MAX(h.created_at) AS last_download "
             "FROM users u LEFT JOIN history h ON h.user_id = u.id ")
+    group = ("GROUP BY u.id, u.username, u.is_admin, u.disabled, u.created_at, "
+             "u.invite_code, u.points, u.active_theme ")
     if search:
-        sql = base + "WHERE u.username LIKE %s GROUP BY u.id, u.username, u.is_admin, u.disabled, u.created_at ORDER BY u.id DESC LIMIT %s"
+        sql = base + "WHERE u.username LIKE %s " + group + "ORDER BY u.id DESC LIMIT %s"
         return run(sql, ("%" + search.lower() + "%", limit), fetch="all")
-    sql = base + "GROUP BY u.id, u.username, u.is_admin, u.disabled, u.created_at ORDER BY u.id DESC LIMIT %s"
+    sql = base + group + "ORDER BY u.id DESC LIMIT %s"
     return run(sql, (limit,), fetch="all")
 
 
@@ -234,7 +256,126 @@ def set_disabled(user_id, flag):
 def delete_user(user_id):
     run("DELETE FROM sessions WHERE user_id = %s", (user_id,))
     run("DELETE FROM history WHERE user_id = %s", (user_id,))
+    try:
+        run("DELETE FROM unlocks WHERE user_id = %s", (user_id,))
+    except Exception:  # noqa: BLE001
+        pass
     run("DELETE FROM users WHERE id = %s", (user_id,))
+
+
+# --------------------------------------------------------------------------- #
+# invites and points
+# --------------------------------------------------------------------------- #
+INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def new_invite_code(n=6):
+    return "".join(secrets.choice(INVITE_ALPHABET) for _ in range(n))
+
+
+def ensure_invite_code(user_id):
+    row = run("SELECT invite_code FROM users WHERE id = %s", (user_id,), fetch="one")
+    if row and row.get("invite_code"):
+        return row["invite_code"]
+    for _ in range(15):
+        code = new_invite_code()
+        try:
+            run("UPDATE users SET invite_code = %s WHERE id = %s", (code, user_id))
+            return code
+        except Exception:  # noqa: BLE001 - code already taken, try another
+            continue
+    return ""
+
+
+def user_by_invite_code(code):
+    code = (code or "").strip().upper()
+    if not code:
+        return None
+    return run("SELECT id, username, COALESCE(points,0) AS points FROM users "
+               "WHERE invite_code = %s", (code,), fetch="one")
+
+
+def invite_points():
+    try:
+        return max(0, int(get_setting("invite_points", "10") or 10))
+    except (TypeError, ValueError):
+        return 10
+
+
+def attribute_invite(new_user_id, inviter_id):
+    """Record who invited this account and pay the inviter. Returns points paid."""
+    if not new_user_id or not inviter_id or int(new_user_id) == int(inviter_id):
+        return 0
+    row = run("SELECT COALESCE(invited_by,0) AS invited_by FROM users WHERE id = %s",
+              (new_user_id,), fetch="one")
+    if not row or int(row.get("invited_by") or 0):
+        return 0
+    pts = invite_points()
+    run("UPDATE users SET invited_by = %s WHERE id = %s", (inviter_id, new_user_id))
+    if pts:
+        run("UPDATE users SET points = COALESCE(points,0) + %s WHERE id = %s",
+            (pts, inviter_id))
+    return pts
+
+
+def invite_summary(user_id):
+    code = ensure_invite_code(user_id)
+    row = run("SELECT COALESCE(points,0) AS points, COALESCE(active_theme,'') AS active_theme "
+              "FROM users WHERE id = %s", (user_id,), fetch="one") or {}
+    cnt = run("SELECT COUNT(*) AS n FROM users WHERE invited_by = %s", (user_id,),
+              fetch="one") or {}
+    return {"code": code, "points": int(row.get("points") or 0),
+            "invited": int(cnt.get("n") or 0),
+            "active_theme": row.get("active_theme") or ""}
+
+
+def invites_total():
+    row = run("SELECT COUNT(*) AS n FROM users WHERE invited_by IS NOT NULL", fetch="one")
+    return int((row or {}).get("n") or 0)
+
+
+def points_total():
+    row = run("SELECT COALESCE(SUM(points),0) AS n FROM users", fetch="one")
+    return int((row or {}).get("n") or 0)
+
+
+def backfill_invite_codes():
+    rows = run("SELECT id FROM users WHERE invite_code IS NULL OR invite_code = ''",
+               fetch="all") or []
+    for r in rows:
+        ensure_invite_code(r["id"])
+    return len(rows)
+
+
+def owned_themes(user_id):
+    rows = run("SELECT theme_id FROM unlocks WHERE user_id = %s", (user_id,), fetch="all") or []
+    return {r["theme_id"] for r in rows}
+
+
+def unlock_theme(user_id, theme_id, price):
+    """Spend points on a look. Returns (ok, message_key, points_left)."""
+    theme_id = (theme_id or "").strip()
+    if not theme_id:
+        return False, "unknown", 0
+    if theme_id in owned_themes(user_id):
+        return False, "owned", 0
+    row = run("SELECT COALESCE(points,0) AS points FROM users WHERE id = %s",
+              (user_id,), fetch="one") or {}
+    have = int(row.get("points") or 0)
+    if have < int(price):
+        return False, "poor", have
+    run("UPDATE users SET points = COALESCE(points,0) - %s WHERE id = %s",
+        (int(price), user_id))
+    run("INSERT INTO unlocks (user_id, theme_id, created_at) VALUES (%s, %s, %s)",
+        (user_id, theme_id, now()))
+    left = run("SELECT COALESCE(points,0) AS points FROM users WHERE id = %s",
+               (user_id,), fetch="one") or {}
+    return True, "ok", int(left.get("points") or 0)
+
+
+def set_active_theme(user_id, theme_id):
+    run("UPDATE users SET active_theme = %s WHERE id = %s",
+        ((theme_id or "").strip(), user_id))
 
 
 def stats():
