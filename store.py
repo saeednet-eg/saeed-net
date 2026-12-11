@@ -138,6 +138,11 @@ def init():
     run(f"CREATE TABLE IF NOT EXISTS notice_reads ("
         f"id {idcol}, notice_id INTEGER NOT NULL, user_id INTEGER NOT NULL, "
         f"read_at TEXT NOT NULL)")
+    run(f"CREATE TABLE IF NOT EXISTS guest_uses ("
+        f"id {idcol}, guest_id TEXT NOT NULL, ip TEXT, created_at TEXT NOT NULL)")
+    run(f"CREATE TABLE IF NOT EXISTS download_events ("
+        f"id {idcol}, host TEXT, title TEXT, user_id INTEGER, kind TEXT, "
+        f"created_at TEXT NOT NULL)")
 
 
 # --------------------------------------------------------------------------- #
@@ -906,3 +911,56 @@ def notice_audience_ids(notice_id):
     if row.get("audience") == "all":
         return [int(r["id"]) for r in (run("SELECT id FROM users", fetch="all") or [])]
     return [int(row.get("target_user") or 0)]
+
+
+# --------------------------------------------------------------------------- #
+# two downloads without an account, and what people download
+# --------------------------------------------------------------------------- #
+GUEST_LIMIT = 2
+
+
+def guest_uses(guest_id):
+    if not guest_id:
+        return 0
+    row = run("SELECT COUNT(*) AS n FROM guest_uses WHERE guest_id = %s",
+              (guest_id,), fetch="one") or {}
+    return int(row.get("n") or 0)
+
+
+def guest_add(guest_id, ip=""):
+    run("INSERT INTO guest_uses (guest_id, ip, created_at) VALUES (%s, %s, %s)",
+        (guest_id, (ip or "")[:60], now()))
+
+
+def guest_left(guest_id):
+    return max(0, GUEST_LIMIT - guest_uses(guest_id))
+
+
+def download_event(host, title, user_id=None, kind="video"):
+    run("INSERT INTO download_events (host, title, user_id, kind, created_at) "
+        "VALUES (%s, %s, %s, %s, %s)",
+        ((host or "")[:120], (title or "")[:200],
+         int(user_id) if user_id else None, (kind or "video")[:20], now()))
+
+
+def top_hosts(limit=10):
+    return run("SELECT host, COUNT(*) AS n FROM download_events "
+               "WHERE host IS NOT NULL AND host <> '' "
+               "GROUP BY host ORDER BY n DESC LIMIT %s", (int(limit),), fetch="all") or []
+
+
+def top_titles(limit=10):
+    return run("SELECT title, host, COUNT(*) AS n FROM download_events "
+               "WHERE title IS NOT NULL AND title <> '' "
+               "GROUP BY title, host ORDER BY n DESC LIMIT %s", (int(limit),), fetch="all") or []
+
+
+def downloads_by_day(days=14):
+    rows = run("SELECT SUBSTR(created_at, 1, 10) AS day, COUNT(*) AS n FROM download_events "
+               "GROUP BY day ORDER BY day DESC LIMIT %s", (int(days),), fetch="all") or []
+    return list(reversed(rows))
+
+
+def downloads_total():
+    row = run("SELECT COUNT(*) AS n FROM download_events", fetch="one") or {}
+    return int(row.get("n") or 0)

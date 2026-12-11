@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>{{ app_name }} — تحليلات</title>
+<style>
+  :root{--bg:#000;--card:#0a0a0a;--card2:#111;--line:#171717;--txt:#fff;--muted:#8b8b8b;--dim:#6f6f6f;--accent:#c9f24d;--radius:10px}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--txt);min-height:100vh;
+       font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+       font-size:16px;line-height:1.6;padding:18px 14px 40px;display:flex;flex-direction:column;align-items:center}
+  .wrap{width:100%;max-width:620px}
+  header{display:flex;align-items:center;gap:10px;margin:6px 0 18px}
+  .logo{width:36px;height:36px;border-radius:10px;flex:0 0 auto;object-fit:cover}
+  h1{font-size:19px;margin:0;font-weight:800}
+  .sub{color:var(--muted);font-size:12.5px;margin:2px 0 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px}
+  .lbl{font-size:12px;color:var(--dim);letter-spacing:.6px;margin:0 0 10px}
+  .big{font-size:26px;font-weight:800}
+  .big small{font-size:12.5px;color:var(--muted);font-weight:600;margin-inline-start:6px}
+  .row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .row:last-child{border-bottom:none}
+  .rk{flex:0 0 22px;color:var(--dim);font-size:12px;font-weight:700;direction:ltr;text-align:center}
+  .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+  .nm span{display:block;color:var(--dim);font-size:11.5px;font-weight:600;direction:ltr;text-align:right}
+  .n{flex:0 0 auto;color:var(--accent);font-size:13px;font-weight:800;direction:ltr}
+  .empty{color:var(--muted);font-size:13.5px;text-align:center;padding:12px 0}
+  .bars{display:flex;align-items:flex-end;gap:5px;height:92px;margin-top:6px}
+  .bars i{flex:1;background:#1e1e1e;border-radius:3px;position:relative}
+  .bars i b{position:absolute;left:0;right:0;bottom:0;background:var(--accent);border-radius:3px;display:block}
+  .days{display:flex;gap:5px;margin-top:6px;color:var(--dim);font-size:9.5px;direction:ltr}
+  .days span{flex:1;text-align:center}
+  .navlink{background:none;border:none;color:#9a9a9a;font-size:12.5px;font-weight:600;
+           font-family:inherit;padding:0;text-decoration:none}
+</style>
+<link rel="stylesheet" href="/theme.css?v={{ theme_v }}">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/logo.svg" alt="{{ app_name }}">
+    <div style="flex:1">
+      <h1>التحليلات</h1>
+      <p class="sub">أكتر اللي بيتحمّل وأكتر المواقع استخداماً</p>
+    </div>
+    <a class="navlink" href="/admin">اللوحة</a>
+  </header>
+
+  <div class="card">
+    <p class="lbl">إجمالي التحميلات المسجّلة</p>
+    <div class="big">{{ data.total }}<small>تحميل</small></div>
+    {% if data.days %}
+    <div class="bars">
+      {% for d in data.days %}<i title="{{ d.day }}: {{ d.n }}"><b style="height:{{ d.pct }}%"></b></i>{% endfor %}
+    </div>
+    <div class="days">
+      {% for d in data.days %}<span>{{ d.day[5:] }}</span>{% endfor %}
+    </div>
+    <p class="lbl" style="margin-top:10px">آخر {{ data.days|length }} يوم</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <p class="lbl">أكتر المواقع استخداماً</p>
+    {% if data.hosts %}
+      {% for h in data.hosts %}
+      <div class="row"><span class="rk">{{ loop.index }}</span><span class="nm">{{ h.host }}</span><span class="n">{{ h.n }}</span></div>
+      {% endfor %}
+    {% else %}
+      <div class="empty">لسه مفيش تحميلات مسجّلة.</div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <p class="lbl">أكتر الفيديوهات تحميلاً</p>
+    {% if data.titles %}
+      {% for t in data.titles %}
+      <div class="row"><span class="rk">{{ loop.index }}</span><span class="nm">{{ t.title }}<span>{{ t.host }}</span></span><span class="n">{{ t.n }}</span></div>
+      {% endfor %}
+    {% else %}
+      <div class="empty">لسه مفيش تحميلات مسجّلة.</div>
+    {% endif %}
+  </div>
+</div>
+</body>
+</html>

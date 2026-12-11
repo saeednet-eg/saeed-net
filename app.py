@@ -26,7 +26,7 @@ import uuid
 from functools import wraps
 from pathlib import Path
 
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 
 from flask import (Flask, g, jsonify, make_response, redirect, render_template,
                    request, send_file, send_from_directory)
@@ -207,6 +207,14 @@ def blocked_host(host):
                 or ip.is_reserved or ip.is_multicast or ip.is_unspecified):
             return True
     return False
+
+
+def host_of(url):
+    """The site a link points at, used for the owner's 'most used sites' list."""
+    try:
+        return (urlsplit(url or "").netloc or "").lower().lstrip("www.")[:120]
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def safe_name(name, fallback="video"):
@@ -528,6 +536,16 @@ def run_job(job_id):
                                           job.get("quality") or "0", job["size"], "zip")
                     except Exception as exc:  # noqa: BLE001
                         app.logger.warning("history not saved: %s", exc)
+                if job.get("guest"):
+                    try:
+                        store.guest_add(job["guest"], "")
+                    except Exception:  # noqa: BLE001
+                        pass
+                try:
+                    store.download_event(job.get("host"), job.get("title"),
+                                         job.get("user_id"), "playlist")
+                except Exception as exc:  # noqa: BLE001
+                    app.logger.warning("stats not saved: %s", exc)
                 notify_done(job)
                 return
 
@@ -544,6 +562,16 @@ def run_job(job_id):
                                       job.get("quality") or "0", job["size"], ext)
                 except Exception as exc:  # noqa: BLE001
                     app.logger.warning("history not saved: %s", exc)
+            if job.get("guest"):
+                try:
+                    store.guest_add(job["guest"], "")
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                store.download_event(job.get("host"), job.get("title"),
+                                     job.get("user_id"), job.get("kind") or "video")
+            except Exception as exc:  # noqa: BLE001
+                app.logger.warning("stats not saved: %s", exc)
             notify_done(job)
         except FileNotFoundError:
             job["status"] = "error"
@@ -739,14 +767,18 @@ def leaderboard_loop():
 @app.get("/")
 def index():
     user = current_user()
-    if not user:
-        return redirect("/login")
     token = csrf_token()
-    html = render_template("index.html", app_name=APP_NAME, username=user["username"], csrf=token,
+    gid = guest_id() or secrets.token_urlsafe(18)
+    left = store.guest_left(gid) if not user else 0
+    html = render_template("index.html", app_name=APP_NAME,
+                           username=(user or {}).get("username", ""),
+                           guest=not user, guest_left=left, csrf=token,
                            SUPPORT_EMAIL=SUPPORT_EMAIL)
     resp = make_response(html)
     resp.set_cookie(CSRF_COOKIE, token, max_age=60 * 60 * 6,
                     httponly=True, secure=True, samesite="Lax", path="/")
+    if not user:
+        set_guest_cookie(resp, gid)
     return resp
 
 
@@ -1772,6 +1804,25 @@ def owner_setup_post(token):
 # --------------------------------------------------------------------------- #
 # admin
 # --------------------------------------------------------------------------- #
+@app.get("/admin/analytics")
+@admin_required
+def admin_analytics():
+    data = {"total": 0, "hosts": [], "titles": [], "days": []}
+    try:
+        data["total"] = store.downloads_total()
+        data["hosts"] = store.top_hosts(10)
+        data["titles"] = store.top_titles(10)
+        data["days"] = store.downloads_by_day(14)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("analytics failed: %s", exc)
+    peak = max([int(d.get("n") or 0) for d in data["days"]] or [1])
+    for d in data["days"]:
+        d["pct"] = int(int(d.get("n") or 0) * 100 / peak) if peak else 0
+    t = csrf_token()
+    return csrf_page(render_template("admin_analytics.html", app_name=APP_NAME,
+                                     data=data, me=g.user, csrf=t), t)
+
+
 @app.get("/admin/notices")
 @admin_required
 def admin_notices():
@@ -1923,15 +1974,33 @@ def admin_settings():
     return redirect("/admin")
 
 
+GUEST_COOKIE = "sn_guest"
+GUEST_PATHS = ("/api/info", "/api/download", "/api/job/", "/api/jobs", "/api/file/")
+
+
+def guest_id():
+    """A quiet id for a visitor without an account, so the two free downloads are counted."""
+    gid = (request.cookies.get(GUEST_COOKIE) or "").strip()
+    return gid if len(gid) >= 12 else ""
+
+
+def set_guest_cookie(resp, gid):
+    resp.set_cookie(GUEST_COOKIE, gid, max_age=60 * 60 * 24 * 365,
+                    httponly=True, secure=True, samesite="Lax", path="/")
+    return resp
+
+
 @app.before_request
 def guard_api():
     if not request.path.startswith("/api/"):
         return None
     if request.path.startswith("/api/support/"):
         return None  # support chat is open to guests too
-    if not current_user():
-        return jsonify({"ok": False, "error": "لازم تعمل حساب أو تدخل الأول عشان تحمّل."}), 401
-    return None
+    if current_user():
+        return None
+    if any(request.path.startswith(p) for p in GUEST_PATHS):
+        return None  # two downloads are open to visitors without an account
+    return jsonify({"ok": False, "error": "لازم تعمل حساب أو تدخل الأول عشان تحمّل."}), 401
 
 
 @app.get("/manifest.webmanifest")
@@ -2255,6 +2324,20 @@ def api_download():
 
     kind = "playlist" if data.get("playlist") else "video"
 
+    user = getattr(g, "user", None) or {}
+    gid = ""
+    if not user:
+        gid = guest_id() or secrets.token_urlsafe(18)
+        if store.guest_left(gid) <= 0:
+            return jsonify({"ok": False, "need_account": True,
+                            "error": "خلصت التحميلتين المجانيين. اعمل حساب ببلاش (ثانيتين) وكمّل من غير حدود."}), 403
+        with JOBS_LOCK:
+            busy = any(j.get("guest") == gid and j["status"] in ("queued", "running", "paused")
+                       for j in JOBS.values())
+        if busy:
+            return jsonify({"ok": False,
+                            "error": "استنى التحميل اللي شغال يخلص الأول، وبعدها كمّل."}), 429
+
     cleanup_old()
     job_id = uuid.uuid4().hex[:12]
     job_dir = BASE_TMP / job_id
@@ -2267,6 +2350,8 @@ def api_download():
         "kind": kind,
         "title": safe_name(data.get("title")),
         "user_id": (getattr(g, "user", None) or {}).get("id"),
+        "host": host_of(url),
+        "guest": gid,
         "dir": str(job_dir),
         "status": "queued",
         "percent": 0,
@@ -2280,7 +2365,11 @@ def api_download():
         JOBS[job_id] = job
 
     threading.Thread(target=run_job, args=(job_id,), daemon=True).start()
-    return jsonify({"ok": True, "job_id": job_id})
+    resp = jsonify({"ok": True, "job_id": job_id,
+                    "guest_left": store.guest_left(gid) if gid else 0})
+    if gid:
+        set_guest_cookie(resp, gid)
+    return resp
 
 
 @app.get("/api/job/<job_id>")

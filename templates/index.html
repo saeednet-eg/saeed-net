@@ -123,6 +123,10 @@
       <p class="sub">حمّل فيديو أو صوت من أي موقع بجودة تختارها</p>
     </div>
     <div class="navrow">
+      {% if guest %}
+      <a class="navlink" href="/login">دخول</a>
+      <a class="navlink" href="/signup" style="color:#d9f78a">اعمل حساب</a>
+      {% else %}
       {% if g.user and g.user.is_admin %}
       <a class="navlink" href="/admin" style="color:#d9f78a">لوحة المالك</a>
       {% endif %}
@@ -139,12 +143,22 @@
         <input type="hidden" name="csrf" value="{{ csrf or '' }}">
         <button class="navlink" type="submit">خروج</button>
       </form>
+      {% endif %}
     </div>
   </header>
 
   <div class="badges">
     <span>سريع</span><span>من غير إعلانات</span><span>يشتغل من الموبايل</span>
   </div>
+
+  {% if guest %}
+  <div class="card" style="padding:12px 14px">
+    <p style="margin:0;font-size:13.5px;color:#c9c9c9;line-height:1.7">
+      عندك <b style="color:var(--accent)">{{ guest_left }}</b> تحميل مجاني من غير حساب.
+      لو خلصوا، <a href="/signup" style="color:var(--accent);font-weight:700">اعمل حساب ببلاش</a> وتحمّل من غير حدود.
+    </p>
+  </div>
+  {% endif %}
 
   <button class="btn ghost hidden" id="installBtn" style="margin:0 0 14px">ثبّت «نزّلها» على الموبايل</button>
 
@@ -380,7 +394,18 @@ async function startDownload() {
   setBusy(dlBtn, true, ARABIC.starting);
   try {
     const d = await post("/api/download", { url: state.url, quality: state.quality, title: state.title, playlist: state.playlist });
-    if (!d.ok) { showErr(d.error || "مش عارف أبدأ التحميل."); return; }
+    if (!d.ok) {
+      showErr(d.error || "مش عارف أبدأ التحميل.");
+      if (d.need_account) {
+        const a = document.createElement("a");
+        a.href = "/signup";
+        a.className = "btn";
+        a.style.marginTop = "10px";
+        a.textContent = "اعمل حساب ببلاش";
+        errText.appendChild(a);
+      }
+      return;
+    }
     state.jobId = d.job_id;
     infoCard.classList.add("hidden");
     progCard.classList.remove("hidden");
