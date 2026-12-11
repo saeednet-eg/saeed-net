@@ -28,6 +28,8 @@
   .empty{color:var(--muted);font-size:14px;text-align:center;padding:14px 0}
   .bar{display:flex;gap:10px}
   .bar form{flex:1;margin:0}
+  .vbadge{display:inline-block;vertical-align:-2px;margin-inline-start:5px}
+
 </style>
 <link rel="stylesheet" href="/theme.css?v={{ theme_v }}">
 </head>
@@ -37,7 +39,7 @@
     <img class="logo" src="/logo.svg" alt="نزّلها" style="object-fit:cover">
     <div style="flex:1">
       <h1>حسابي</h1>
-      <p class="sub">{{ username }}</p>
+      <p class="sub">{{ username }}{{ vbadge(g.user and g.user.badge) }}</p>
     </div>
     <a class="navlink" href="/pro">Pro</a>
     <a class="navlink" href="/notifications">الإشعارات</a>

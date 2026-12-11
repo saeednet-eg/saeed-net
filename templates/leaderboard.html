@@ -35,6 +35,8 @@
        border:1px solid var(--line);background:var(--card2);color:var(--txt);font-size:15px;font-weight:700;
        font-family:inherit;cursor:pointer;text-decoration:none}
   .btn.main{background:var(--accent);color:#0a0a0a;border:none;font-weight:800}
+  .vbadge{display:inline-block;vertical-align:-2px;margin-inline-start:5px}
+
 </style>
 <link rel="stylesheet" href="/theme.css?v={{ theme_v }}">
 </head>
@@ -60,7 +62,7 @@
       {% for row in board %}
       <div class="row{% if row.me %} me{% endif %}">
         <span class="rk">{{ row.rank }}</span>
-        <span class="nm">{{ row.name }}{% if row.me %} (إنت){% endif %}</span>
+        <span class="nm">{{ row.name }}{{ vbadge(row.badge) }}{% if row.me %} (إنت){% endif %}</span>
         <span class="inv">{{ row.invites }} دعوة</span>
         <span class="bn">+{{ row.bonus }}</span>
       </div>

@@ -48,6 +48,7 @@
   .search input{flex:1}
   .search button{white-space:nowrap;padding:12px 14px;border-radius:12px;border:1px solid var(--line);
        background:var(--card2);color:var(--txt);font-weight:700;font-family:inherit;font-size:14px}
+  .vbadge{display:inline-block;vertical-align:-2px;margin-inline-start:5px}
 </style>
 <link rel="stylesheet" href="/theme.css?v={{ theme_v }}">
 </head>
@@ -139,7 +140,7 @@
     {% for u in users %}
     <div class="row">
       <div>
-        <div class="uname">{{ u.username }}
+        <div class="uname">{{ u.username }}{{ vbadge(u.badge) }}
           {% if u.is_admin %}<span class="tag admin">مالك</span>{% endif %}
           {% if u.disabled %}<span class="tag off">متوقف</span>{% endif %}
           {% if u.flagged == 1 %}<span class="tag">مراجعة</span>{% endif %}
@@ -153,7 +154,15 @@
           <input type="text" name="reason" maxlength="120" placeholder="السبب" style="width:120px" required>
           <button class="mini" type="submit">عدّل النقاط</button>
         </form>
-        <div class="meta"><a href="/admin/account/{{ u.id }}" style="color:#9a9a9a">سجل النقاط</a></div>
+        <div class="meta">
+          <a href="/admin/account/{{ u.id }}" style="color:#9a9a9a">سجل النقاط</a>
+          <form method="post" action="/admin/badge" style="display:inline;margin:0">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="user_id" value="{{ u.id }}">
+            <input type="hidden" name="action" value="{{ 'remove' if u.badge else 'grant' }}">
+            <button class="mini" type="submit" style="margin-inline-start:8px">{{ 'شيل التوثيق' if u.badge else 'وثّق الحساب' }}</button>
+          </form>
+        </div>
       </div>
       <div class="acts">
         {% if not u.is_admin %}

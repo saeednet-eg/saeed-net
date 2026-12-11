@@ -114,7 +114,8 @@ def init():
                       ("invite_code", "TEXT"), ("points", "INTEGER DEFAULT 0"),
                       ("invited_by", "INTEGER"), ("active_theme", "TEXT"),
                       ("signup_ip", "TEXT"), ("flagged", "INTEGER DEFAULT 0"),
-                      ("flag_note", "TEXT"), ("invite_paid", "INTEGER DEFAULT 0")):
+                      ("flag_note", "TEXT"), ("invite_paid", "INTEGER DEFAULT 0"),
+                      ("badge", "INTEGER DEFAULT 0")):
         try:
             run(f"ALTER TABLE users ADD COLUMN {col} {kind}")
         except Exception:  # noqa: BLE001 - the column is already there
@@ -308,18 +309,19 @@ def set_admin(user_id, flag=1):
 def user_by_id(user_id):
     return run("SELECT id, username, pw, is_admin, disabled, created_at, invite_code, "
                "COALESCE(points,0) AS points, invited_by, active_theme, phone, "
-               "COALESCE(plan,'') AS plan, plan_until FROM users "
+               "COALESCE(plan,'') AS plan, plan_until, COALESCE(badge,0) AS badge FROM users "
                "WHERE id = %s", (user_id,), fetch="one")
 
 
 def list_users(search="", limit=200):
     base = ("SELECT u.id, u.username, u.is_admin, u.disabled, u.created_at, u.invite_code, "
             "COALESCE(u.points,0) AS points, u.active_theme, COALESCE(u.flagged,0) AS flagged, "
+            "COALESCE(u.badge,0) AS badge, "
             "(SELECT COUNT(*) FROM users i WHERE i.invited_by = u.id) AS invited, "
             "COUNT(h.id) AS downloads, MAX(h.created_at) AS last_download "
             "FROM users u LEFT JOIN history h ON h.user_id = u.id ")
     group = ("GROUP BY u.id, u.username, u.is_admin, u.disabled, u.created_at, "
-             "u.invite_code, u.points, u.active_theme, u.flagged ")
+             "u.invite_code, u.points, u.active_theme, u.flagged, u.badge ")
     if search:
         sql = base + "WHERE u.username LIKE %s " + group + "ORDER BY u.id DESC LIMIT %s"
         return run(sql, ("%" + search.lower() + "%", limit), fetch="all")
@@ -474,6 +476,34 @@ def unlock_theme(user_id, theme_id, price):
     left = add_points(user_id, -int(price), "فتح شكل %s" % theme_id, "shop")
     run("INSERT INTO unlocks (user_id, theme_id, created_at) VALUES (%s, %s, %s)",
         (user_id, theme_id, now()))
+    return True, "ok", left
+
+
+# --------------------------------------------------------------------------- #
+# the verification badge: one-time buy in the shop, the owner can gift it
+# --------------------------------------------------------------------------- #
+def has_badge(user_id):
+    row = run("SELECT COALESCE(badge,0) AS badge FROM users WHERE id = %s",
+              (int(user_id),), fetch="one") or {}
+    return int(row.get("badge") or 0) == 1
+
+
+def set_badge(user_id, flag=1):
+    run("UPDATE users SET badge = %s WHERE id = %s",
+        (1 if flag else 0, int(user_id)))
+
+
+def buy_badge(user_id, price):
+    """One-time purchase that stays. Returns (ok, why, points_left)."""
+    row = run("SELECT COALESCE(points,0) AS points, COALESCE(badge,0) AS badge "
+              "FROM users WHERE id = %s", (int(user_id),), fetch="one") or {}
+    have = int(row.get("points") or 0)
+    if int(row.get("badge") or 0):
+        return False, "badge_owned", have
+    if have < int(price):
+        return False, "poor", have
+    left = add_points(int(user_id), -int(price), "توثيق الحساب", "shop")
+    run("UPDATE users SET badge = 1 WHERE id = %s", (int(user_id),))
     return True, "ok", left
 
 
@@ -854,16 +884,19 @@ def push_count():
 # --------------------------------------------------------------------------- #
 def leaderboard(month_prefix, limit=10):
     """Who brought the most new accounts in one month (prefix like 2026-12)."""
-    rows = run("SELECT invited_by AS uid, COUNT(*) AS n FROM users "
-               "WHERE invited_by IS NOT NULL AND created_at LIKE %s "
-               "GROUP BY invited_by ORDER BY n DESC, invited_by ASC LIMIT %s",
+    rows = run("SELECT u.invited_by AS uid, COUNT(*) AS n, "
+               "MAX(COALESCE(p.badge,0)) AS badge FROM users u "
+               "LEFT JOIN users p ON p.id = u.invited_by "
+               "WHERE u.invited_by IS NOT NULL AND u.created_at LIKE %s "
+               "GROUP BY u.invited_by ORDER BY n DESC, u.invited_by ASC LIMIT %s",
                (str(month_prefix) + "%", int(limit)), fetch="all") or []
     out = []
     for r in rows:
         uid = int(r.get("uid") or 0)
         if not uid:
             continue
-        out.append({"user_id": uid, "name": _name_of(uid), "invites": int(r.get("n") or 0)})
+        out.append({"user_id": uid, "name": _name_of(uid), "invites": int(r.get("n") or 0),
+                    "badge": int(r.get("badge") or 0)})
     return out
 
 

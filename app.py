@@ -34,6 +34,20 @@ from flask import (Flask, g, jsonify, make_response, redirect, render_template,
 import store
 
 APP_NAME = os.environ.get("SITE_NAME", "نزّلها")
+BADGE_PRICE = int(os.environ.get("BADGE_PRICE_POINTS", "300") or 300)
+
+VBADGE_SVG = (
+    '<svg class="vbadge" viewBox="0 0 24 24" width="15" height="15" role="img" '
+    'aria-label="حساب موثّق"><circle cx="12" cy="12" r="10" fill="var(--accent,#c9f24d)"/>'
+    '<path d="M7.4 12.4l3.1 3.1 6.1-6.6" fill="none" stroke="#0a0a0a" stroke-width="2.3" '
+    'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+)
+
+
+def vbadge(flag):
+    """The little verified seal, only when the account has it."""
+    from markupsafe import Markup
+    return Markup(VBADGE_SVG) if flag else Markup("")
 
 BASE_TMP = Path(os.environ.get("DOWNLOAD_DIR") or (Path(os.environ.get("TMPDIR") or "/tmp") / "saeed-net"))
 BASE_TMP.mkdir(parents=True, exist_ok=True)
@@ -52,6 +66,7 @@ INFO_TIMEOUT = int(os.environ.get("INFO_TIMEOUT", "60"))
 PLAYLIST_MAX = int(os.environ.get("PLAYLIST_MAX", "20"))             # videos per playlist run
 
 app = Flask(__name__)
+app.jinja_env.globals["vbadge"] = vbadge
 app.config["JSON_AS_ASCII"] = False
 # keep the app's own info lines (alerts) in the server log
 import logging  # noqa: E402
@@ -1189,7 +1204,8 @@ def current_user():
                 "invite_code": full.get("invite_code") or "",
                 "active_theme": full.get("active_theme") or "",
                 "plan": full.get("plan") or "",
-                "plan_until": full.get("plan_until") or ""}
+                "plan_until": full.get("plan_until") or "",
+                "badge": int(full.get("badge") or 0)}
         if user["disabled"]:
             try:
                 store.delete_session(token)
@@ -1480,8 +1496,14 @@ def store_page():
                       "owned": t["price"] == 0 or t["id"] in owned,
                       "active": t["id"] == active})
     msg = (request.args.get("msg") or "").strip()
+    has_badge = False
+    try:
+        has_badge = store.has_badge(user["id"])
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("badge state failed: %s", exc)
     token = csrf_token()
     return csrf_page(render_template("store.html", app_name=APP_NAME, looks=looks,
+                                     has_badge=has_badge, badge_price=BADGE_PRICE,
                                      points=int(user.get("points") or 0),
                                      invite_code=user.get("invite_code") or "",
                                      per=store.invite_points(), msg=msg, csrf=token), token)
@@ -1520,6 +1542,23 @@ def store_buy():
     except Exception:  # noqa: BLE001
         pass
     return redirect("/store?msg=bought")
+
+
+@app.post("/store/badge")
+def store_badge_buy():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    if not csrf_ok():
+        return redirect("/store?msg=csrf")
+    try:
+        ok, why, _left = store.buy_badge(user["id"], BADGE_PRICE)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("badge buy failed: %s", exc)
+        return redirect("/store?msg=error")
+    if not ok:
+        return redirect("/store?msg=" + ("poor" if why == "poor" else why))
+    return redirect("/store?msg=badge_bought")
 
 
 @app.post("/store/apply")
@@ -1668,8 +1707,31 @@ def admin_account(uid):
         r["delta"] = int(r.get("delta") or 0)
     t = csrf_token()
     return csrf_page(render_template("admin_account.html", app_name=APP_NAME, u=target,
-                                     rows=rows, csrf=t, me=g.user,
+                                     rows=rows, csrf=t, me=g.user, badge_price=BADGE_PRICE,
                                      egp=("%g" % store.points_to_egp(int(target.get("points") or 0)))), t)
+
+
+@app.post("/admin/badge")
+@admin_required
+def admin_badge_action():
+    if not csrf_ok():
+        return redirect("/admin")
+    try:
+        uid = int(request.form.get("user_id") or 0)
+    except ValueError:
+        return redirect("/admin")
+    target = store.user_by_id(uid)
+    if not target:
+        return redirect("/admin")
+    flag = 1 if (request.form.get("action") or "") == "grant" else 0
+    try:
+        store.set_badge(uid, flag)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("badge set failed: %s", exc)
+    back = (request.form.get("back") or "").strip()
+    if back == "account":
+        return redirect("/admin/account/%d" % uid)
+    return redirect("/admin")
 
 
 @app.get("/admin/review")
@@ -2412,6 +2474,7 @@ def admin_home():
         u["code"] = u.get("invite_code") or ""
         u["look"] = THEME_BY_ID.get((u.get("active_theme") or ""), DEFAULT_THEME)["name"]
         u["flagged"] = int(u.get("flagged") or 0)
+        u["badge"] = int(u.get("badge") or 0)
     signups = store.get_setting("signups", "on")
     maxq = store.get_setting("max_quality", "1080")
     per = store.invite_points()
