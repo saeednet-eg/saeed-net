@@ -1097,6 +1097,18 @@ def signup_post():
         flagged = store.signups_from_ip(ip, exclude_user_id=user["id"]) >= 2
         if inviter:
             store.attribute_invite(user["id"], inviter["id"], pay=not flagged)
+            try:
+                pts = store.invite_points()
+                if flagged:
+                    push_to_user(inviter["id"], "حد سجل بكودك",
+                                 "%s سجل بكودك، والنقاط بتستنى مراجعة المالك." % username,
+                                 "/account", "invite-%s" % user["id"])
+                else:
+                    push_to_user(inviter["id"], "حد سجل بكودك — +%d نقطة" % pts,
+                                 "%s سجل بكودك وخدت %d نقطة. شوف ترتيبك في المتصدرين." % (username, pts),
+                                 "/leaderboard", "invite-%s" % user["id"])
+            except Exception as exc:  # noqa: BLE001 - a failed push must not block signup
+                app.logger.warning("invite push failed: %s", exc)
         if flagged:
             store.set_flag(user["id"], 1, "أكتر من حسابين من نفس الـIP")
     except Exception as exc:  # noqa: BLE001 - a failed invite must not block signup

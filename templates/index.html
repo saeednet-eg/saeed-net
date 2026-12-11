@@ -98,6 +98,10 @@
   .spin{width:16px; height:16px; border-radius:50%; border:2px solid rgba(0,0,0,.25);
         border-top-color:#0a0a0a; animation:sp .7s linear infinite}
   @keyframes sp{to{transform:rotate(360deg)}}
+  .clipHint{color:#8b8b8b; font-size:12px; margin:6px 0 0; display:flex; align-items:center; gap:6px}
+  .clipHint.hidden{display:none}
+  .clipHint button{background:none; border:none; color:var(--accent); font-family:inherit;
+                   font-size:12px; font-weight:700; padding:0; cursor:pointer}
   .bellLink{display:inline-flex;align-items:center;gap:5px;position:relative}
   .bellBadge{background:var(--accent);color:#0a0a0a;font-size:10px;font-weight:800;border-radius:9px;
              padding:0 5px;line-height:15px;min-width:15px;text-align:center}
@@ -169,6 +173,7 @@
       <textarea id="url" rows="1" placeholder="https://..." autocomplete="off" spellcheck="false" inputmode="url"></textarea>
       <button class="pasteBtn" id="pasteBtn" title="الصق من الحافظة" aria-label="الصق">لصق</button>
     </div>
+    <p class="clipHint hidden" id="clipHint">لصقنا اللينك اللي في الكليبورد. <button type="button" id="clipClear">امسحه</button></p>
     <button class="btn" id="fetchBtn">هات الجودات</button>
     <div class="siteList">
       <span class="pf yt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="5" width="21" height="14" rx="4.4" fill="currentColor"/><path d="M10.2 8.9v6.2l5.3-3.1z" fill="#0b1220"/></svg>يوتيوب</span>
@@ -585,6 +590,35 @@ if ("serviceWorker" in navigator) {
   });
 }
 loadJobs(); setInterval(loadJobs, 4000);
+
+/* ---- a link already in the clipboard when the app opens ---- */
+(function clipboardFill() {
+  const hint = $("clipHint"), clear = $("clipClear");
+  if (clear) clear.onclick = function () {
+    urlEl.value = "";
+    hint.classList.add("hidden");
+    urlEl.focus();
+  };
+  function looksLikeLink(t) { return /^https?:\/\/\S+$/i.test(t); }
+  async function attempt() {
+    if (urlEl.value.trim()) return;
+    if (!navigator.clipboard || !navigator.clipboard.readText) return;   /* the لصق button stays */
+    try {
+      if (navigator.permissions && navigator.permissions.query) {
+        const st = await navigator.permissions.query({ name: "clipboard-read" });
+        if (st.state !== "granted") return;      /* never prompt on open */
+      }
+    } catch (e) { return; }
+    try {
+      const txt = (await navigator.clipboard.readText() || "").trim();
+      if (!looksLikeLink(txt) || urlEl.value.trim()) return;
+      urlEl.value = txt;
+      hint.classList.remove("hidden");
+    } catch (e) { /* blocked: the visible button is the fallback */ }
+  }
+  if (document.readyState === "complete") setTimeout(attempt, 400);
+  else window.addEventListener("load", function () { setTimeout(attempt, 400); });
+})();
 
 /* ---- the bell: how many messages from the owner are unread ---- */
 function refreshBell() {
