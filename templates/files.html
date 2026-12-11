@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>{{ app_name }} — ملفاتي</title>
+<style>
+  :root{--bg:#000;--txt:#fff;--muted:#8b8b8b;--dim:#6f6f6f;--line:#171717;--accent:#c9f24d}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--txt);min-height:100vh;
+       font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+       font-size:15.5px;line-height:1.6;padding:22px 16px 40px;display:flex;flex-direction:column;align-items:center}
+  .wrap{width:100%;max-width:640px}
+  header{display:flex;align-items:center;gap:12px;margin:0 0 16px}
+  .logo{width:36px;height:36px;border-radius:10px;display:block}
+  h1{font-size:21px;margin:0;font-weight:800;letter-spacing:-.4px}
+  .sub{color:var(--muted);font-size:12.5px;margin:0}
+  .top{display:flex;gap:14px;margin:0 0 16px;font-size:12.5px;flex-wrap:wrap}
+  .top a{color:#9a9a9a;text-decoration:none;font-weight:600}
+  .top a.on{color:var(--accent)}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+  .chip{border:1px solid var(--line);color:#bdbdbd;border-radius:20px;padding:5px 12px;
+        font-size:12.5px;font-weight:600;text-decoration:none;white-space:nowrap}
+  .chip.on{background:var(--accent);color:#0a0a0a;border-color:var(--accent)}
+  .lbl{color:var(--dim);font-size:11.5px;letter-spacing:.5px;margin:16px 0 8px}
+  .item{border-top:1px solid var(--line);padding:14px 0}
+  .item:last-of-type{border-bottom:1px solid var(--line)}
+  .name{font-size:14px;font-weight:700;color:#fff;direction:ltr;text-align:left;
+        overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .meta{color:var(--dim);font-size:11.5px;margin-top:3px;display:flex;gap:8px;flex-wrap:wrap}
+  .meta b{color:#9a9a9a;font-weight:700}
+  .tag{background:#141414;border:1px solid #222;color:#cfcfcf;border-radius:5px;padding:0 6px;font-size:11px}
+  form.inline{display:flex;gap:8px;align-items:center;margin-top:9px}
+  select,input[type=text]{background:#0f0f0f;border:1px solid #222;border-radius:8px;color:#eee;
+        font-family:inherit;font-size:12.5px;padding:8px 10px;outline:none}
+  select{max-width:150px}
+  .mini{background:var(--accent);color:#0a0a0a;border:none;border-radius:8px;padding:8px 12px;
+        font-size:12.5px;font-weight:800;font-family:inherit;cursor:pointer}
+  .ghost{background:#141414;color:#ddd;border:1px solid #222}
+  .empty{color:var(--dim);font-size:13.5px;padding:22px 0;text-align:center}
+  footer{color:#4d4d4d;font-size:11px;margin-top:26px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/static/icon-192.png" alt="{{ app_name }}">
+    <div>
+      <h1>ملفاتي</h1>
+      <p class="sub">كل اللي نزّلته، مرتّب زي ما تحب</p>
+    </div>
+  </header>
+
+  <div class="top">
+    <a href="/">تحميل جديد</a>
+    <a href="/files" class="on">ملفاتي</a>
+    <a href="/account">حسابي</a>
+    <a href="/updates">التحديثات</a>
+  </div>
+
+  <div class="chips">
+    <a class="chip {{ 'on' if folder in ('all','') }}" href="/files?sort={{ sort }}">كل الملفات</a>
+    <a class="chip {{ 'on' if folder == 'none' }}" href="/files?sort={{ sort }}&folder=none">بدون مجلد</a>
+    {% for f in folders %}
+    <a class="chip {{ 'on' if folder == f.id|string }}" href="/files?sort={{ sort }}&folder={{ f.id }}">{{ f.name }} ({{ f.n }})</a>
+    {% endfor %}
+  </div>
+
+  <p class="lbl">ترتيب حسب</p>
+  <div class="chips">
+    <a class="chip {{ 'on' if sort == 'date' }}" href="/files?sort=date&folder={{ folder }}">الأحدث</a>
+    <a class="chip {{ 'on' if sort == 'size' }}" href="/files?sort=size&folder={{ folder }}">الأكبر حجمًا</a>
+    <a class="chip {{ 'on' if sort == 'name' }}" href="/files?sort=name&folder={{ folder }}">الاسم</a>
+    <a class="chip {{ 'on' if sort == 'type' }}" href="/files?sort=type&folder={{ folder }}">النوع</a>
+  </div>
+
+  <p class="lbl">مجلد جديد</p>
+  <form class="inline" method="post" action="/files/folder">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="text" name="name" placeholder="اسم المجلد" maxlength="40" required style="flex:1">
+    <button class="mini" type="submit">إنشاء</button>
+  </form>
+
+  <p class="lbl">الملفات ({{ items|length }})</p>
+  {% if items %}
+    {% for it in items %}
+    <div class="item">
+      <div class="name">{{ it.title or it.url or 'ملف' }}</div>
+      <div class="meta">
+        <span><b>{{ it.size_txt }}</b></span>
+        <span class="tag">{{ (it.kind or 'mp4')|upper }}</span>
+        <span>{{ it.when }}</span>
+        {% if it.folder_name %}<span>📁 {{ it.folder_name }}</span>{% endif %}
+      </div>
+      <form class="inline" method="post" action="/files/move">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="history_id" value="{{ it.id }}">
+        <select name="folder_id">
+          <option value="">بدون مجلد</option>
+          {% for f in folders %}
+          <option value="{{ f.id }}" {{ 'selected' if it.folder_id == f.id }}>{{ f.name }}</option>
+          {% endfor %}
+        </select>
+        <button class="mini ghost" type="submit">نقل</button>
+      </form>
+    </div>
+    {% endfor %}
+  {% else %}
+    <p class="empty">مفيش ملفات هنا لحد دلوقتي. حمّل حاجة من <a href="/" style="color:#c9f24d">الصفحة الرئيسية</a> وهتلاقيها هنا.</p>
+  {% endif %}
+
+  <footer>{{ app_name }}</footer>
+</div>
+</body>
+</html>

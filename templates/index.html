@@ -110,6 +110,7 @@
     {% if g.user and g.user.is_admin %}
     <a class="navlink" href="/admin" style="border-color:rgba(201,242,77,.55);color:#d9f78a">لوحة المالك</a>
     {% endif %}
+    <a class="navlink" href="/files">ملفاتي</a>
     <a class="navlink" href="/account">حسابي</a>
     <form method="post" action="/logout" style="margin:0">
       <input type="hidden" name="csrf" value="{{ csrf or '' }}">
@@ -169,6 +170,10 @@
     <div id="progBox">
       <div class="bar"><i id="barFill"></i></div>
       <div class="pRow"><span id="progTxt">جاري التحميل…</span><b id="progPct">0%</b></div>
+      <div style="display:flex;gap:10px;margin-top:14px">
+        <button class="btn ghost" id="pauseBtn" style="margin:0">إيقاف مؤقت</button>
+        <button class="btn" id="resumeBtn" style="margin:0;display:none">استكمال</button>
+      </div>
     </div>
     <div id="doneBox" class="hidden">
       <div class="okHead"><span class="tick">✓</span> الملف جاهز</div>
@@ -178,10 +183,16 @@
     </div>
   </div>
 
+  <div class="card hidden" id="jobsCard">
+    <p class="lbl">تحميلاتك الحالية</p>
+    <div id="jobsList"></div>
+  </div>
+
   <footer>
     {{ app_name }} — أنت المسؤول عن المحتوى اللي بتحمّله، والتزم بحقوق النشر وشروط كل موقع.
     <div style="margin-top:12px;display:flex;gap:16px;justify-content:center;font-size:12px">
       <a href="/app" style="color:#9a9a9a;text-decoration:none;font-weight:600">تحميل التطبيق للأندرويد</a>
+      <a href="/files" style="color:#9a9a9a;text-decoration:none;font-weight:600">ملفاتي</a>
       <a href="/updates" style="color:#9a9a9a;text-decoration:none;font-weight:600">التحديثات</a>
       <a href="/support" style="color:#9a9a9a;text-decoration:none;font-weight:600">الدعم الفني</a>
       <a href="/privacy" style="color:#9a9a9a;text-decoration:none;font-weight:600">سياسة الخصوصية</a>
@@ -353,6 +364,16 @@ function poll() {
       setTimeout(() => { try { saveBtn.click(); } catch (e) {} }, 350);
       return;
     }
+    if (d.status === "paused") {
+      progTxt.textContent = "متوقف مؤقتًا";
+      progPct.textContent = (d.percent || 0) + "%";
+      barFill.style.width = (d.percent || 0) + "%";
+      pauseBtn.style.display = "none";
+      resumeBtn.style.display = "flex";
+      return;                      /* wait for the user, no polling */
+    }
+    pauseBtn.style.display = "flex";
+    resumeBtn.style.display = "none";
     const pct = d.percent || 0;
     barFill.style.width = pct + "%";
     progPct.textContent = pct + "%";
@@ -360,6 +381,46 @@ function poll() {
     state.timer = setTimeout(tick, 900);
   };
   tick();
+}
+
+const pauseBtn = $("pauseBtn"), resumeBtn = $("resumeBtn");
+const jobsCard = $("jobsCard"), jobsList = $("jobsList");
+const STATUS_AR = { queued: "في الانتظار", running: "بيتحمّل", paused: "متوقف مؤقتًا",
+                    done: "خلص", error: "فشل" };
+
+async function jobAction(id, action) {
+  try { await fetch("/api/job/" + id + "/" + action, { method: "POST" }); } catch (e) {}
+  loadJobs();
+  if (state.jobId === id) poll();
+}
+
+pauseBtn.onclick = () => state.jobId && jobAction(state.jobId, "pause");
+resumeBtn.onclick = () => state.jobId && jobAction(state.jobId, "resume");
+
+async function loadJobs() {
+  let d;
+  try { d = await (await fetch("/api/jobs")).json(); } catch (e) { return; }
+  const jobs = (d && d.jobs) || [];
+  const active = jobs.filter(j => ["queued", "running", "paused"].includes(j.status));
+  if (!active.length) { jobsCard.classList.add("hidden"); return; }
+  jobsCard.classList.remove("hidden");
+  jobsList.innerHTML = active.map(j => {
+    const pct = j.percent || 0;
+    const canPause = j.status === "running" || j.status === "queued";
+    return '<div style="padding:12px 0;border-top:1px solid #171717">'
+      + '<div style="display:flex;gap:8px;align-items:center">'
+      + '<span style="flex:1;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
+      + (j.title || "تحميل") + '</span>'
+      + '<span style="color:#8b8b8b;font-size:12px">' + (STATUS_AR[j.status] || j.status)
+      + (j.status === "running" ? " " + pct + "%" : "") + '</span>'
+      + '</div>'
+      + '<div style="height:4px;background:#171717;border-radius:2px;margin:8px 0 10px">'
+      + '<i style="display:block;height:4px;border-radius:2px;background:#c9f24d;width:' + pct + '%"></i></div>'
+      + '<div style="display:flex;gap:8px">'
+      + (canPause ? '<button class="btn ghost" style="margin:0;padding:9px 12px;font-size:12.5px" onclick="jobAction(\'' + j.job_id + '\',\'pause\')">إيقاف</button>' : '')
+      + (j.status === "paused" ? '<button class="btn" style="margin:0;padding:9px 12px;font-size:12.5px" onclick="jobAction(\'' + j.job_id + '\',\'resume\')">استكمال</button>' : '')
+      + '</div></div>';
+  }).join("");
 }
 
 function reset() {
@@ -431,6 +492,7 @@ if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   });
 }
+loadJobs(); setInterval(loadJobs, 4000);
 </script>
 <script>window.SUPPORT_EMAIL = "{{ SUPPORT_EMAIL }}";</script>
 <script src="/static/support.js" defer></script>

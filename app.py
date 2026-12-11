@@ -324,6 +324,7 @@ def run_job(job_id):
     with SLOTS:
         job["status"] = "running"
         cmd = build_download_cmd(job["url"], job["quality"], job["dir"])
+        cmd.insert(1, "--continue")
         tail = []
         try:
             proc = subprocess.Popen(
@@ -335,6 +336,8 @@ def run_job(job_id):
                 errors="replace",
             )
             assert proc.stdout is not None
+            with JOBS_LOCK:
+                job["proc"] = proc
 
             timed_out = {"v": False}
 
@@ -370,6 +373,13 @@ def run_job(job_id):
             proc.wait()
             killer.cancel()
 
+            with JOBS_LOCK:
+                job["proc"] = None
+            if job.get("pause_requested"):
+                job["status"] = "paused"
+                job["pause_requested"] = False
+                return
+
             if timed_out["v"]:
                 job["status"] = "error"
                 job["error"] = "التحميل خد وقت أطول من المسموح. جرّب فيديو أقصر أو جودة أقل."
@@ -400,7 +410,7 @@ def run_job(job_id):
             if job.get("user_id"):
                 try:
                     store.add_history(job["user_id"], job["url"], job.get("title") or "",
-                                      job.get("quality") or "0", job["size"])
+                                      job.get("quality") or "0", job["size"], ext)
                 except Exception as exc:  # noqa: BLE001
                     app.logger.warning("history not saved: %s", exc)
         except FileNotFoundError:
@@ -871,6 +881,66 @@ def admin_support_reply(tid):
     return redirect("/admin/support/%d" % tid)
 
 
+@app.get("/files")
+def files_page():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    sort = (request.args.get("sort") or "date").strip()
+    if sort not in ("date", "size", "name", "type"):
+        sort = "date"
+    folder = (request.args.get("folder") or "all").strip()
+    items, folders = [], []
+    try:
+        items = store.history_for(user["id"], sort=sort, folder=folder)
+        folders = store.folders_for(user["id"])
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("library failed: %s", exc)
+    t = csrf_token()
+    return csrf_page(render_template("files.html", app_name=APP_NAME, items=items, folders=folders,
+                                     sort=sort, folder=folder, csrf=t, me=user), t)
+
+
+@app.post("/files/folder")
+def files_new_folder():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    if not csrf_ok():
+        return redirect("/files")
+    store.create_folder(user["id"], request.form.get("name") or "")
+    return redirect("/files")
+
+
+@app.post("/files/move")
+def files_move():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    if not csrf_ok():
+        return redirect("/files")
+    try:
+        hid = int(request.form.get("history_id") or 0)
+    except ValueError:
+        return redirect("/files")
+    store.move_history(user["id"], hid, request.form.get("folder_id") or "")
+    return redirect("/files?sort=" + (request.args.get("sort") or "date"))
+
+
+@app.post("/files/folder/delete")
+def files_delete_folder():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    if not csrf_ok():
+        return redirect("/files")
+    try:
+        store.delete_folder(user["id"], int(request.form.get("folder_id") or 0))
+    except ValueError:
+        pass
+    return redirect("/files")
+
+
 @app.get("/privacy")
 def privacy_page():
     return render_template("privacy.html", app_name=APP_NAME)
@@ -1167,6 +1237,69 @@ def api_info():
     })
 
 
+def pause_job(job_id):
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if not job or job["status"] not in ("queued", "running"):
+            return False
+        job["pause_requested"] = True
+        proc = job.get("proc")
+        if job["status"] == "queued" and not proc:
+            job["status"] = "paused"
+            job["pause_requested"] = False
+    if proc:
+        try:
+            proc.terminate()
+        except Exception:  # noqa: BLE001
+            pass
+    return True
+
+
+def resume_job(job_id):
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if not job or job["status"] != "paused":
+            return False
+        job["status"] = "queued"
+        job["pause_requested"] = False
+        job["error"] = ""
+    threading.Thread(target=run_job, args=(job_id,), daemon=True).start()
+    return True
+
+
+def job_payload(job):
+    return {"job_id": job["id"], "status": job["status"], "percent": job["percent"],
+            "bytes": job.get("bytes", 0), "total_bytes": job.get("total_bytes", 0),
+            "filename": job["filename"], "size": job.get("size", 0),
+            "error": job["error"], "title": job.get("title") or "",
+            "quality": job.get("quality") or "0"}
+
+
+@app.get("/api/jobs")
+def api_jobs():
+    user = getattr(g, "user", None) or {}
+    uid = user.get("id")
+    out = []
+    with JOBS_LOCK:
+        for job in JOBS.values():
+            if job.get("user_id") and job.get("user_id") == uid:
+                out.append(job_payload(job))
+    out.sort(key=lambda j: j["job_id"], reverse=True)
+    return jsonify({"ok": True, "jobs": out[:30]})
+
+
+@app.post("/api/job/<job_id>/pause")
+def api_job_pause(job_id):
+    ok = pause_job(job_id)
+    return jsonify({"ok": ok})
+
+
+@app.post("/api/job/<job_id>/resume")
+def api_job_resume(job_id):
+    ok = resume_job(job_id)
+    return jsonify({"ok": ok})
+
+
 @app.post("/api/download")
 def api_download():
     data = request.get_json(silent=True) or {}
@@ -1221,6 +1354,9 @@ def api_job(job_id):
             "filename": job["filename"],
             "size": job.get("size", 0),
             "error": job["error"],
+            "title": job.get("title") or "",
+            "can_pause": job["status"] in ("queued", "running"),
+            "can_resume": job["status"] == "paused",
         }
     return jsonify(payload)
 

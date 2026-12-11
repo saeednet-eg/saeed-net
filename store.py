@@ -93,9 +93,16 @@ def init():
         f"id {idcol}, thread_id INTEGER NOT NULL, from_role TEXT NOT NULL, "
         f"body TEXT NOT NULL, created_at TEXT NOT NULL, "
         f"seen_owner INTEGER DEFAULT 0, seen_visitor INTEGER DEFAULT 0)")
+    run(f"CREATE TABLE IF NOT EXISTS folders ("
+        f"id {idcol}, user_id INTEGER NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)")
     for col in ("is_admin", "disabled"):
         try:
             run(f"ALTER TABLE users ADD COLUMN {col} INTEGER DEFAULT 0")
+        except Exception:  # noqa: BLE001 - the column is already there
+            pass
+    for col, kind in (("kind", "TEXT"), ("folder_id", "INTEGER")):
+        try:
+            run(f"ALTER TABLE history ADD COLUMN {col} {kind}")
         except Exception:  # noqa: BLE001 - the column is already there
             pass
 
@@ -170,10 +177,10 @@ def delete_session(token):
         run("DELETE FROM sessions WHERE token = %s", (token,))
 
 
-def add_history(user_id, url, title, quality, size):
-    run("INSERT INTO history (user_id, url, title, quality, size, created_at) "
-        "VALUES (%s, %s, %s, %s, %s, %s)",
-        (user_id, url, title, quality, int(size or 0), now()))
+def add_history(user_id, url, title, quality, size, kind=""):
+    run("INSERT INTO history (user_id, url, title, quality, size, created_at, kind) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+        (user_id, url, title, quality, int(size or 0), now(), (kind or "")[:8]))
 
 
 def history_for(user_id, limit=50):
@@ -332,3 +339,91 @@ def support_unread_total():
     row = run("SELECT COUNT(*) AS n FROM support_messages WHERE from_role = 'visitor' "
               "AND seen_owner = 0", fetch="one")
     return int(row["n"]) if row else 0
+
+
+# --------------------------------------------------------------------------- #
+# library: files, folders, sorting
+# --------------------------------------------------------------------------- #
+SORTS = {
+    "date": "h.created_at DESC",
+    "size": "COALESCE(h.size, 0) DESC",
+    "name": "COALESCE(h.title, '') ASC",
+    "type": "COALESCE(h.kind, '') ASC, h.created_at DESC",
+}
+
+
+def human_size(n):
+    try:
+        n = float(n)
+    except (TypeError, ValueError):
+        return "—"
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return ("%d %s" % (n, unit)) if unit == "B" else ("%.1f %s" % (n, unit))
+        n /= 1024.0
+    return "—"
+
+
+def history_for(user_id, sort="date", folder=None, limit=300):
+    order = SORTS.get(sort, SORTS["date"])
+    where = f"h.user_id = {PH}"
+    params = [user_id]
+    if folder == "none":
+        where += " AND h.folder_id IS NULL"
+    elif folder not in (None, "", "all"):
+        where += f" AND h.folder_id = {PH}"
+        params.append(int(folder))
+    rows = run(f"SELECT h.id, h.url, h.title, h.quality, h.size, h.created_at, "
+               f"       h.kind, h.folder_id, f.name AS folder_name "
+               f"FROM history h LEFT JOIN folders f ON f.id = h.folder_id "
+               f"WHERE {where} ORDER BY {order} LIMIT {int(limit)}", tuple(params), fetch="all") or []
+    for r in rows:
+        stamp = str(r.get("created_at") or "")
+        r["when"] = stamp[:16].replace("T", " ")
+        r["size_txt"] = human_size(r.get("size") or 0)
+        r["kind"] = (r.get("kind") or "").lower()
+        if not r["kind"]:
+            r["kind"] = "mp3" if "audio" in str(r.get("quality") or "") else "mp4"
+    return rows
+
+
+def folders_for(user_id):
+    return run(f"SELECT f.id, f.name, f.created_at, "
+               f"  (SELECT COUNT(*) FROM history h WHERE h.folder_id = f.id) AS n "
+               f"FROM folders f WHERE f.user_id = {PH} ORDER BY f.name ASC",
+               (user_id,), fetch="all") or []
+
+
+def create_folder(user_id, name):
+    name = (name or "").strip()[:40]
+    if not name:
+        return None
+    row = run(f"SELECT id FROM folders WHERE user_id = {PH} AND name = {PH}",
+              (user_id, name), fetch="one")
+    if row:
+        return row["id"]
+    run(f"INSERT INTO folders (user_id, name, created_at) VALUES ({PH}, {PH}, {PH})",
+        (user_id, name, now()))
+    row = run(f"SELECT id FROM folders WHERE user_id = {PH} AND name = {PH}",
+              (user_id, name), fetch="one")
+    return row["id"] if row else None
+
+
+def move_history(user_id, history_id, folder_id):
+    if folder_id in (None, "", "0", 0):
+        run(f"UPDATE history SET folder_id = NULL WHERE id = {PH} AND user_id = {PH}",
+            (int(history_id), user_id))
+        return True
+    own = run(f"SELECT id FROM folders WHERE id = {PH} AND user_id = {PH}",
+              (int(folder_id), user_id), fetch="one")
+    if not own:
+        return False
+    run(f"UPDATE history SET folder_id = {PH} WHERE id = {PH} AND user_id = {PH}",
+        (int(folder_id), int(history_id), user_id))
+    return True
+
+
+def delete_folder(user_id, folder_id):
+    run(f"UPDATE history SET folder_id = NULL WHERE folder_id = {PH} AND user_id = {PH}",
+        (int(folder_id), user_id))
+    run(f"DELETE FROM folders WHERE id = {PH} AND user_id = {PH}", (int(folder_id), user_id))
