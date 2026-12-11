@@ -370,7 +370,7 @@ def clean_url(raw):
             dead = "/video/" not in path and "/photo/" not in path
         if dead:
             # it never turned into a real video address: the share link is dead
-            raise ValueError("اللينك المختصر ده مش شغال. افتحه في المتصفح الأول، وبعدين انسخ اللينك الكامل.")
+            raise ValueError("تيك توك مش بيرجّع الفيديو من لينك المشاركة المختصر ده من سيرفرنا. افتح اللينك في المتصفح، وبعدين انسخ اللينك الكامل اللي فيه /video/ والصقه هنا.")
     return tidy_link(resolved)
 
 
