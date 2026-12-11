@@ -129,6 +129,9 @@ def init():
     run(f"CREATE TABLE IF NOT EXISTS points_ledger ("
         f"id {idcol}, user_id INTEGER NOT NULL, delta INTEGER NOT NULL, "
         f"reason TEXT, balance_after INTEGER, actor TEXT, created_at TEXT NOT NULL)")
+    run(f"CREATE TABLE IF NOT EXISTS push_subs ("
+        f"id {idcol}, user_id INTEGER NOT NULL, endpoint TEXT NOT NULL, "
+        f"p256dh TEXT, auth TEXT, ua TEXT, created_at TEXT NOT NULL)")
 
 
 # --------------------------------------------------------------------------- #
@@ -779,3 +782,57 @@ def delete_folder(user_id, folder_id):
     run(f"UPDATE history SET folder_id = NULL WHERE folder_id = {PH} AND user_id = {PH}",
         (int(folder_id), user_id))
     run(f"DELETE FROM folders WHERE id = {PH} AND user_id = {PH}", (int(folder_id), user_id))
+
+
+# --------------------------------------------------------------------------- #
+# phone notifications (web push)
+# --------------------------------------------------------------------------- #
+def push_add(user_id, endpoint, p256dh, auth, ua=""):
+    """One row per browser. Subscribing again on the same browser replaces it."""
+    endpoint = (endpoint or "").strip()
+    if not endpoint:
+        return False
+    run("DELETE FROM push_subs WHERE endpoint = %s", (endpoint,))
+    run("INSERT INTO push_subs (user_id, endpoint, p256dh, auth, ua, created_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s)",
+        (int(user_id), endpoint, p256dh or "", auth or "", (ua or "")[:200], now()))
+    return True
+
+
+def push_for(user_id):
+    return run("SELECT endpoint, p256dh, auth FROM push_subs WHERE user_id = %s",
+               (int(user_id),), fetch="all") or []
+
+
+def push_drop(endpoint):
+    run("DELETE FROM push_subs WHERE endpoint = %s", ((endpoint or "").strip(),))
+
+
+def push_count():
+    row = run("SELECT COUNT(*) AS n FROM push_subs", fetch="one") or {}
+    return int(row.get("n") or 0)
+
+
+# --------------------------------------------------------------------------- #
+# monthly invite leaderboard
+# --------------------------------------------------------------------------- #
+def leaderboard(month_prefix, limit=10):
+    """Who brought the most new accounts in one month (prefix like 2026-12)."""
+    rows = run("SELECT invited_by AS uid, COUNT(*) AS n FROM users "
+               "WHERE invited_by IS NOT NULL AND created_at LIKE %s "
+               "GROUP BY invited_by ORDER BY n DESC, invited_by ASC LIMIT %s",
+               (str(month_prefix) + "%", int(limit)), fetch="all") or []
+    out = []
+    for r in rows:
+        uid = int(r.get("uid") or 0)
+        if not uid:
+            continue
+        out.append({"user_id": uid, "name": _name_of(uid), "invites": int(r.get("n") or 0)})
+    return out
+
+
+def invites_in_month(user_id, month_prefix):
+    row = run("SELECT COUNT(*) AS n FROM users WHERE invited_by = %s "
+              "AND created_at LIKE %s", (int(user_id), str(month_prefix) + "%"),
+              fetch="one") or {}
+    return int(row.get("n") or 0)

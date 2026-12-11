@@ -39,6 +39,7 @@
       <h1>حسابي</h1>
       <p class="sub">{{ username }}</p>
     </div>
+    <a class="navlink" href="/leaderboard">المتصدرين</a>
     {% if g.user and g.user.is_admin %}
     <a class="navlink" href="/admin">لوحة المالك</a>
     {% endif %}

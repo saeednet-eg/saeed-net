@@ -6,10 +6,12 @@
 Paste a link, pick a quality, get the file. Built on yt-dlp + ffmpeg.
 """
 
+import base64
 import datetime
 import hashlib
 import hmac
 import ipaddress
+import json
 import os
 import re
 import secrets
@@ -44,6 +46,7 @@ MAX_CONCURRENT = int(os.environ.get("MAX_CONCURRENT", "2"))
 MAX_JOB_SECONDS = int(os.environ.get("MAX_JOB_SECONDS", "900"))       # 15 min per download
 JOB_TTL_SECONDS = int(os.environ.get("JOB_TTL_SECONDS", "7200"))      # keep files 2 hours
 INFO_TIMEOUT = int(os.environ.get("INFO_TIMEOUT", "60"))
+PLAYLIST_MAX = int(os.environ.get("PLAYLIST_MAX", "20"))             # videos per playlist run
 
 app = Flask(__name__)
 app.config["JSON_AS_ASCII"] = False
@@ -344,8 +347,14 @@ def cleanup_old():
             shutil.rmtree(j["dir"], ignore_errors=True)
     try:
         for p in BASE_TMP.iterdir():
-            if p.is_dir() and now - p.stat().st_mtime > JOB_TTL_SECONDS:
-                shutil.rmtree(p, ignore_errors=True)
+            if now - p.stat().st_mtime > JOB_TTL_SECONDS:
+                if p.is_dir():
+                    shutil.rmtree(p, ignore_errors=True)
+                else:
+                    try:
+                        p.unlink()
+                    except OSError:
+                        pass
     except OSError:
         pass
 
@@ -362,9 +371,16 @@ def janitor():
 # --------------------------------------------------------------------------- #
 # download worker
 # --------------------------------------------------------------------------- #
-def build_download_cmd(url, quality, outdir):
+def build_download_cmd(url, quality, outdir, playlist=False):
     cmd = ytdlp_cmd() + base_args()
-    cmd += ["-o", str(Path(outdir) / "%(title).120B.%(ext)s")]
+    if playlist:
+        # the whole list in one go: one folder per playlist, numbered files inside
+        cmd += ["--yes-playlist", "--playlist-end", str(PLAYLIST_MAX),
+                "--ignore-errors", "--max-filesize", "500M"]
+        cmd += ["-o", str(Path(outdir) / "%(playlist_title,playlist_id).80B" /
+                          "%(playlist_index)03d - %(title).100B.%(ext)s")]
+    else:
+        cmd += ["-o", str(Path(outdir) / "%(title).120B.%(ext)s")]
     cmd += ["--progress-template", PROGRESS_TPL]
 
     if quality == "audio":
@@ -396,7 +412,8 @@ def run_job(job_id):
 
     with SLOTS:
         job["status"] = "running"
-        cmd = build_download_cmd(job["url"], job["quality"], job["dir"])
+        cmd = build_download_cmd(job["url"], job["quality"], job["dir"],
+                                 playlist=(job.get("kind") == "playlist"))
         cmd.insert(1, "--continue")
         tail = []
         try:
@@ -435,11 +452,22 @@ def run_job(job_id):
                             total = int(float(estimate)) if estimate not in ("", "NA", "None") else 0
                         done = int(float(done)) if done not in ("", "NA", "None") else 0
                         if total > 0:
-                            job["percent"] = max(0, min(99, int(done * 100 / total)))
+                            local = max(0, min(99, int(done * 100 / total)))
                             job["bytes"] = done
                             job["total_bytes"] = total
+                            items = int(job.get("items_total") or 0)
+                            if items > 1:
+                                idx = max(1, int(job.get("item") or 1))
+                                job["percent"] = max(0, min(99, int(((idx - 1) + local / 100.0) * 100 / items)))
+                            else:
+                                job["percent"] = local
                     except (ValueError, TypeError):
                         pass
+                elif line.startswith("[download] Downloading item "):
+                    m = re.search(r"item (\d+) of (\d+)", line)
+                    if m:
+                        job["item"] = int(m.group(1))
+                        job["items_total"] = int(m.group(2))
                 elif line.strip():
                     tail.append(line)
                     tail = tail[-40:]
@@ -465,12 +493,38 @@ def run_job(job_id):
                 return
 
             files = [
-                p for p in Path(job["dir"]).iterdir()
+                p for p in Path(job["dir"]).rglob("*")
                 if p.is_file() and p.suffix.lower() not in (".part", ".ytdl", ".temp", ".json")
             ]
             if not files:
                 job["status"] = "error"
                 job["error"] = "التحميل خلص من غير ملف. جرّب لينك تاني."
+                return
+
+            if job.get("kind") == "playlist":
+                # one file for the user to grab: everything inside one zip
+                archive_base = str(BASE_TMP / (job_id + "-playlist"))
+                try:
+                    shutil.make_archive(archive_base, "zip", root_dir=job["dir"])
+                except Exception as exc:  # noqa: BLE001
+                    job["status"] = "error"
+                    job["error"] = "مش عارف أضغط ملفات القائمة في ملف واحد. جرّب تاني."
+                    job["detail"] = str(exc)[:300]
+                    return
+                out = Path(archive_base + ".zip")
+                job["files"] = len(files)
+                job["filename"] = "%s.zip" % safe_name(job.get("title"), "playlist")
+                job["path"] = str(out)
+                job["size"] = out.stat().st_size
+                job["percent"] = 100
+                job["status"] = "done"
+                if job.get("user_id"):
+                    try:
+                        store.add_history(job["user_id"], job["url"], job.get("title") or "",
+                                          job.get("quality") or "0", job["size"], "zip")
+                    except Exception as exc:  # noqa: BLE001
+                        app.logger.warning("history not saved: %s", exc)
+                notify_done(job)
                 return
 
             out = max(files, key=lambda p: p.stat().st_size)
@@ -486,6 +540,7 @@ def run_job(job_id):
                                       job.get("quality") or "0", job["size"], ext)
                 except Exception as exc:  # noqa: BLE001
                     app.logger.warning("history not saved: %s", exc)
+            notify_done(job)
         except FileNotFoundError:
             job["status"] = "error"
             job["error"] = "مش لاقي yt-dlp على السيرفر. راجع التثبيت."
@@ -493,6 +548,138 @@ def run_job(job_id):
             job["status"] = "error"
             job["error"] = "حصل خطأ غير متوقع أثناء التحميل. جرّب تاني."
             job["detail"] = str(exc)[:300]
+
+
+# --------------------------------------------------------------------------- #
+# phone notification when a download finishes (web push)
+# --------------------------------------------------------------------------- #
+VAPID_SUB = os.environ.get("VAPID_SUB", "https://saeed-net.onrender.com").strip()
+
+
+def vapid_keys():
+    """The push keys for this site. Made once, then kept in the settings table."""
+    pub = store.get_setting("vapid_public", "")
+    priv = store.get_setting("vapid_private", "")
+    if pub and priv and not priv.startswith("-----"):
+        return priv, pub
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        key = ec.generate_private_key(ec.SECP256R1())
+        # what the push libraries expect: the raw private key and public point,
+        # both as base64url without padding
+        scalar = key.private_numbers().private_value.to_bytes(32, "big")
+        priv = base64.urlsafe_b64encode(scalar).rstrip(b"=").decode()
+        raw = key.public_key().public_bytes(serialization.Encoding.X962,
+                                            serialization.PublicFormat.UncompressedPoint)
+        pub = base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+        store.set_setting("vapid_private", priv)
+        store.set_setting("vapid_public", pub)
+        return priv, pub
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("vapid keys failed: %s", exc)
+        return "", ""
+
+
+def notify_done(job):
+    """Tell the phone of whoever started this download that the file is ready."""
+    uid = job.get("user_id")
+    if not uid:
+        return
+    try:
+        subs = store.push_for(uid)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("push subs failed: %s", exc)
+        return
+    if not subs:
+        return
+    priv, _pub = vapid_keys()
+    if not priv:
+        return
+    try:
+        from pywebpush import webpush
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("pywebpush missing: %s", exc)
+        return
+    title = "التحميل خلص ✓"
+    body = job.get("filename") or job.get("title") or "الملف جاهز"
+    payload = json.dumps({"title": title, "body": body,
+                          "url": "/?job=" + job["id"], "job_id": job["id"]},
+                         ensure_ascii=False)
+    for sub in subs:
+        try:
+            webpush(subscription_info={"endpoint": sub["endpoint"],
+                                       "keys": {"p256dh": sub["p256dh"],
+                                                "auth": sub["auth"]}},
+                    data=payload, vapid_private_key=priv,
+                    vapid_claims={"sub": VAPID_SUB}, timeout=15)
+        except Exception as exc:  # noqa: BLE001
+            txt = str(exc)
+            if any(k in txt for k in ("410", "404", "Gone", "Unauthorized")):
+                try:
+                    store.push_drop(sub["endpoint"])
+                except Exception:  # noqa: BLE001
+                    pass
+            app.logger.warning("push failed: %s", txt[:160])
+
+
+# --------------------------------------------------------------------------- #
+# monthly invite leaderboard
+# --------------------------------------------------------------------------- #
+LB_BONUS = [100, 80, 60, 50, 40, 30, 25, 20, 15, 10]
+CAIRO_TZ = datetime.timezone(datetime.timedelta(hours=2))
+
+
+def month_key(day=None):
+    d = day or datetime.datetime.now(CAIRO_TZ)
+    return d.strftime("%Y-%m")
+
+
+def prev_month_key(day=None):
+    d = day or datetime.datetime.now(CAIRO_TZ)
+    back = d.replace(day=1) - datetime.timedelta(days=1)
+    return back.strftime("%Y-%m")
+
+
+def leaderboard_award():
+    """Once a new month starts, pay the top ten inviters of the month that ended."""
+    cur = month_key()
+    last = store.get_setting("lb_last_award", "")
+    if not last:
+        store.set_setting("lb_last_award", cur)
+        return None
+    if last >= cur:
+        return None
+    month = prev_month_key()
+    board = store.leaderboard(month)
+    winners = []
+    for i, row in enumerate(board):
+        pts = LB_BONUS[i] if i < len(LB_BONUS) else 0
+        if pts:
+            try:
+                store.add_points(row["user_id"], pts,
+                                 "مكافأة متصدري %s — المركز %d" % (month, i + 1),
+                                 "leaderboard")
+            except Exception as exc:  # noqa: BLE001
+                app.logger.warning("leaderboard pay failed: %s", exc)
+        winners.append({"rank": i + 1, "user_id": row["user_id"],
+                        "name": row["name"], "invites": row["invites"],
+                        "bonus": pts})
+    try:
+        store.set_setting("lb_winners_" + month, json.dumps(winners, ensure_ascii=False))
+    except Exception:  # noqa: BLE001
+        pass
+    store.set_setting("lb_last_award", cur)
+    return winners
+
+
+def leaderboard_loop():
+    while True:
+        try:
+            leaderboard_award()
+        except Exception as exc:  # noqa: BLE001
+            app.logger.warning("leaderboard loop: %s", exc)
+        time.sleep(1800)
 
 
 # --------------------------------------------------------------------------- #
@@ -1161,6 +1348,38 @@ SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "egypttelcome@gmail.com").strip(
 SUPPORT_WHATSAPP = os.environ.get("SUPPORT_WHATSAPP", "201287083997").strip()
 
 
+@app.get("/leaderboard")
+def leaderboard_page():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    cur = month_key()
+    board = []
+    try:
+        board = store.leaderboard(cur)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("leaderboard failed: %s", exc)
+    for i, row in enumerate(board):
+        row["rank"] = i + 1
+        row["bonus"] = LB_BONUS[i] if i < len(LB_BONUS) else 0
+        row["me"] = bool(user and row["user_id"] == user["id"])
+    prev = prev_month_key()
+    winners = []
+    try:
+        winners = json.loads(store.get_setting("lb_winners_" + prev, "[]") or "[]")
+    except ValueError:
+        winners = []
+    mine = 0
+    try:
+        mine = store.invites_in_month(user["id"], cur)
+    except Exception:  # noqa: BLE001
+        mine = 0
+    t = csrf_token()
+    return csrf_page(render_template("leaderboard.html", app_name=APP_NAME, board=board,
+                                     bonus=LB_BONUS, month=cur, prev=prev,
+                                     winners=winners, mine=mine, me=user, csrf=t), t)
+
+
 @app.get("/updates")
 def updates_page():
     return render_template("updates.html", app_name=APP_NAME)
@@ -1619,6 +1838,35 @@ def healthz():
     return jsonify({"ok": True, "ytdlp": bool(shutil.which("yt-dlp") or True), "ffmpeg": bool(shutil.which("ffmpeg"))})
 
 
+def looks_playlist(url):
+    """A link that points at a whole list rather than one video."""
+    u = (url or "").lower()
+    if "v=" in u and "watch" in u:
+        return False
+    if "/playlist" in u or "list=" in u or "/sets/" in u or "/album/" in u:
+        return True
+    return "/videos" in u and "/@" in u
+
+
+PLAYLIST_QUALITIES = [("0", "أفضل جودة"), ("1080", "1080p"), ("720", "720p"),
+                      ("480", "480p"), ("360", "360p"), ("audio", "صوت MP3")]
+
+
+def playlist_payload(url, info):
+    entries = [e for e in (info.get("entries") or []) if e]
+    if not entries:
+        return {"ok": False, "error": "اللينك ده قائمة تشغيل فاضية."}
+    title = info.get("title") or "قائمة تشغيل"
+    shown = entries[:max(1, PLAYLIST_MAX)]
+    items = [{"title": (e.get("title") or "")[:120],
+              "duration": human_time(e.get("duration") or 0)} for e in shown]
+    qualities = [{"key": k, "label": lab, "size": "—", "approx": False}
+                 for k, lab in PLAYLIST_QUALITIES]
+    return {"ok": True, "is_playlist": True, "url": url, "title": title,
+            "count": len(entries), "items": items, "limit": PLAYLIST_MAX,
+            "truncated": len(entries) > len(items), "qualities": qualities}
+
+
 @app.post("/api/info")
 def api_info():
     data = request.get_json(silent=True) or {}
@@ -1627,7 +1875,11 @@ def api_info():
     except ValueError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
 
-    cmd = ytdlp_cmd() + base_args() + ["-J", url]
+    flat = looks_playlist(url)
+    cmd = ytdlp_cmd() + base_args()
+    if flat:
+        cmd += ["--flat-playlist", "--yes-playlist"]
+    cmd += ["-J", url]
     try:
         proc = subprocess.run(
             cmd, capture_output=True, text=True, timeout=INFO_TIMEOUT, errors="replace"
@@ -1639,16 +1891,12 @@ def api_info():
         return jsonify({"ok": False, "error": arabic_error(proc.stderr or proc.stdout)}), 200
 
     try:
-        import json as _json
-        info = _json.loads(proc.stdout)
+        info = json.loads(proc.stdout)
     except ValueError:
         return jsonify({"ok": False, "error": "مش عارف أقرا بيانات اللينك ده. جرّب لينك تاني."}), 200
 
     if info.get("_type") == "playlist":
-        entries = [e for e in (info.get("entries") or []) if e]
-        if not entries:
-            return jsonify({"ok": False, "error": "اللينك ده قائمة تشغيل فاضية."}), 200
-        info = entries[0]
+        return jsonify(playlist_payload(url, info)), 200
 
     formats = info.get("formats") or []
     duration = info.get("duration") or 0
@@ -1745,7 +1993,52 @@ def job_payload(job):
             "bytes": job.get("bytes", 0), "total_bytes": job.get("total_bytes", 0),
             "filename": job["filename"], "size": job.get("size", 0),
             "error": job["error"], "title": job.get("title") or "",
-            "quality": job.get("quality") or "0"}
+            "quality": job.get("quality") or "0",
+            "kind": job.get("kind") or "video",
+            "item": int(job.get("item") or 0),
+            "items_total": int(job.get("items_total") or 0),
+            "files": int(job.get("files") or 0)}
+
+
+@app.get("/api/push/key")
+def api_push_key():
+    _priv, pub = vapid_keys()
+    return jsonify({"ok": bool(pub), "key": pub})
+
+
+@app.post("/api/push/subscribe")
+def api_push_subscribe():
+    data = request.get_json(silent=True) or {}
+    sub = data.get("subscription") or {}
+    endpoint = (sub.get("endpoint") or "").strip()
+    keys = sub.get("keys") or {}
+    if not endpoint or not keys.get("p256dh") or not keys.get("auth"):
+        return jsonify({"ok": False, "error": "الاشتراك مش كامل. جرّب تفعّل الإشعارات تاني."}), 400
+    user = getattr(g, "user", None) or {}
+    try:
+        store.push_add(user.get("id"), endpoint, keys.get("p256dh"), keys.get("auth"),
+                       request.headers.get("User-Agent", ""))
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("push subscribe failed: %s", exc)
+        return jsonify({"ok": False, "error": "مش عارف أحفظ الاشتراك. جرّب تاني."}), 500
+    return jsonify({"ok": True})
+
+
+@app.post("/api/push/unsubscribe")
+def api_push_unsubscribe():
+    data = request.get_json(silent=True) or {}
+    endpoint = (data.get("endpoint") or "").strip()
+    if endpoint:
+        store.push_drop(endpoint)
+    return jsonify({"ok": True})
+
+
+@app.post("/api/push/test")
+def api_push_test():
+    user = getattr(g, "user", None) or {}
+    notify_done({"id": "test", "user_id": user.get("id"),
+                 "filename": "دي تجربة — كده هتلاقي إشعار لما أي تحميل يخلص."})
+    return jsonify({"ok": True})
 
 
 @app.get("/api/jobs")
@@ -1785,6 +2078,8 @@ def api_download():
     if quality not in ("0", "audio", "1080", "720", "480", "360", "240"):
         quality = "0"
 
+    kind = "playlist" if data.get("playlist") else "video"
+
     cleanup_old()
     job_id = uuid.uuid4().hex[:12]
     job_dir = BASE_TMP / job_id
@@ -1794,6 +2089,7 @@ def api_download():
         "id": job_id,
         "url": url,
         "quality": quality,
+        "kind": kind,
         "title": safe_name(data.get("title")),
         "user_id": (getattr(g, "user", None) or {}).get("id"),
         "dir": str(job_dir),
@@ -1828,6 +2124,10 @@ def api_job(job_id):
             "size": job.get("size", 0),
             "error": job["error"],
             "title": job.get("title") or "",
+            "kind": job.get("kind") or "video",
+            "item": int(job.get("item") or 0),
+            "items_total": int(job.get("items_total") or 0),
+            "files": int(job.get("files") or 0),
             "can_pause": job["status"] in ("queued", "running"),
             "can_resume": job["status"] == "paused",
         }
@@ -1847,6 +2147,7 @@ def api_file(job_id):
 
 
 threading.Thread(target=janitor, daemon=True).start()
+threading.Thread(target=leaderboard_loop, daemon=True).start()
 
 
 if __name__ == "__main__":

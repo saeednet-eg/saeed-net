@@ -98,6 +98,13 @@
   .spin{width:16px; height:16px; border-radius:50%; border:2px solid rgba(0,0,0,.25);
         border-top-color:#0a0a0a; animation:sp .7s linear infinite}
   @keyframes sp{to{transform:rotate(360deg)}}
+  .plList{margin-top:14px; border-top:1px solid var(--line2); padding-top:6px; max-height:190px; overflow:auto}
+  .plRow{display:flex; align-items:center; gap:10px; padding:7px 0; font-size:13px; color:#c9c9c9}
+  .plRow .plN{flex:0 0 20px; color:var(--dim); font-size:11.5px; direction:ltr; text-align:center}
+  .plRow .plT{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .plRow .plD{flex:0 0 auto; color:var(--dim); font-size:11.5px; direction:ltr}
+  .plMore{color:#8b8b8b; font-size:12px; margin:10px 0 2px; line-height:1.6}
+  .pushNote{color:var(--muted); font-size:13px; margin:0 0 4px; line-height:1.7}
   footer{color:#4d4d4d; font-size:11px; text-align:center; margin-top:34px; line-height:1.7}
 </style>
 <link rel="stylesheet" href="/theme.css?v={{ theme_v }}">
@@ -116,6 +123,7 @@
       <a class="navlink" href="/admin" style="color:#d9f78a">لوحة المالك</a>
       {% endif %}
       <a class="navlink" href="/files">ملفاتي</a>
+      <a class="navlink" href="/leaderboard">المتصدرين</a>
       <a class="navlink" href="/store">المتجر</a>
       <a class="navlink" href="/withdraw">سحب</a>
       <a class="navlink" href="/account">حسابي</a>
@@ -169,6 +177,7 @@
         <p class="src" id="src"></p>
       </div>
     </div>
+    <div class="plList hidden" id="plList"></div>
     <div class="qualities" id="qualities"></div>
     <button class="btn" id="dlBtn">تحميل</button>
   </div>
@@ -196,6 +205,12 @@
     <div id="jobsList"></div>
   </div>
 
+  <div class="card" id="pushCard">
+    <p class="lbl">إشعار التحميل</p>
+    <p class="pushNote" id="pushNote">فعّل الإشعارات ونبلّغك على الموبايل أول ما التحميل يخلص، حتى لو قفلت الصفحة.</p>
+    <button class="btn ghost" id="pushBtn">فعّل الإشعارات</button>
+  </div>
+
   <footer>
     {{ app_name }} — أنت المسؤول عن المحتوى اللي بتحمّله، والتزم بحقوق النشر وشروط كل موقع.
     <div style="margin-top:12px;display:flex;gap:16px;justify-content:center;font-size:12px">
@@ -213,12 +228,12 @@ const $ = (id) => document.getElementById(id);
 const urlEl = $("url"), fetchBtn = $("fetchBtn"), pasteBtn = $("pasteBtn");
 const errCard = $("errCard"), errText = $("errText");
 const infoCard = $("infoCard"), thumb = $("thumb"), dur = $("dur"), titleEl = $("title"), srcEl = $("src");
-const qualitiesEl = $("qualities"), dlBtn = $("dlBtn");
+const qualitiesEl = $("qualities"), dlBtn = $("dlBtn"), plList = $("plList");
 const progCard = $("progCard"), progBox = $("progBox"), doneBox = $("doneBox");
 const barFill = $("barFill"), progTxt = $("progTxt"), progPct = $("progPct");
 const doneName = $("doneName"), doneSize = $("doneSize"), saveBtn = $("saveBtn"), againBtn = $("againBtn");
 
-let state = { url: "", title: "", quality: "0", jobId: null, timer: null };
+let state = { url: "", title: "", quality: "0", playlist: false, jobId: null, timer: null };
 
 const ARABIC = {
   fetching: "بجيب بيانات الفيديو…",
@@ -284,13 +299,42 @@ async function getInfo() {
     state.url = d.url || url;
     state.title = d.title || "";
     state.quality = d.qualities && d.qualities.length ? d.qualities[0].key : "0";
+    state.playlist = !!d.is_playlist;
 
-    if (d.thumbnail) { thumb.src = d.thumbnail; thumb.style.display = "block"; }
-    else { thumb.removeAttribute("src"); }
-    if (d.duration) { dur.textContent = d.duration; dur.classList.remove("hidden"); }
-    else dur.classList.add("hidden");
-    titleEl.textContent = d.title || "فيديو";
-    srcEl.textContent = [d.uploader, d.extractor].filter(Boolean).join(" • ");
+    plList.innerHTML = "";
+    if (state.playlist) {
+      thumb.removeAttribute("src");
+      thumb.style.display = "none";
+      dur.classList.add("hidden");
+      titleEl.textContent = d.title || "قائمة تشغيل";
+      srcEl.textContent = "قائمة تشغيل • " + (d.count || 0) + " فيديو";
+      (d.items || []).forEach(function (it, i) {
+        var row = document.createElement("div");
+        row.className = "plRow";
+        var n = document.createElement("span"); n.className = "plN"; n.textContent = (i + 1);
+        var t = document.createElement("span"); t.className = "plT"; t.textContent = it.title || "فيديو";
+        var dd = document.createElement("span"); dd.className = "plD"; dd.textContent = it.duration || "";
+        row.appendChild(n); row.appendChild(t); row.appendChild(dd);
+        plList.appendChild(row);
+      });
+      if (d.truncated) {
+        var more = document.createElement("p");
+        more.className = "plMore";
+        more.textContent = "القائمة فيها " + d.count + " فيديو، وهنحمّل أول " + d.limit + " في المرة.";
+        plList.appendChild(more);
+      }
+      plList.classList.remove("hidden");
+      dlBtn.textContent = "حمّل القائمة كلها";
+    } else {
+      plList.classList.add("hidden");
+      dlBtn.textContent = "تحميل";
+      if (d.thumbnail) { thumb.src = d.thumbnail; thumb.style.display = "block"; }
+      else { thumb.removeAttribute("src"); }
+      if (d.duration) { dur.textContent = d.duration; dur.classList.remove("hidden"); }
+      else dur.classList.add("hidden");
+      titleEl.textContent = d.title || "فيديو";
+      srcEl.textContent = [d.uploader, d.extractor].filter(Boolean).join(" • ");
+    }
 
     qualitiesEl.innerHTML = "";
     (d.qualities || [{ key: "0", label: "أفضل جودة", size: "—" }]).forEach((q) => {
@@ -327,7 +371,7 @@ async function startDownload() {
   clearErr();
   setBusy(dlBtn, true, ARABIC.starting);
   try {
-    const d = await post("/api/download", { url: state.url, quality: state.quality, title: state.title });
+    const d = await post("/api/download", { url: state.url, quality: state.quality, title: state.title, playlist: state.playlist });
     if (!d.ok) { showErr(d.error || "مش عارف أبدأ التحميل."); return; }
     state.jobId = d.job_id;
     infoCard.classList.add("hidden");
@@ -367,6 +411,9 @@ function poll() {
       barFill.style.width = "100%";
       doneName.textContent = d.filename || "";
       doneSize.textContent = fmtSize(d.size);
+      if (d.kind === "playlist") {
+        doneName.textContent = (d.files || 0) + " فيديو في ملف واحد: " + (d.filename || "");
+      }
       saveBtn.href = "/api/file/" + state.jobId;
       saveBtn.setAttribute("download", d.filename || "video");
       setTimeout(() => { try { saveBtn.click(); } catch (e) {} }, 350);
@@ -385,7 +432,11 @@ function poll() {
     const pct = d.percent || 0;
     barFill.style.width = pct + "%";
     progPct.textContent = pct + "%";
-    progTxt.textContent = pct >= 97 ? ARABIC.merging : ARABIC.wait;
+    if (d.items_total > 1) {
+      progTxt.textContent = "بينزّل فيديو " + (d.item || 1) + " من " + d.items_total + (pct >= 97 ? " — بجمّع الملف…" : "");
+    } else {
+      progTxt.textContent = pct >= 97 ? ARABIC.merging : ARABIC.wait;
+    }
     state.timer = setTimeout(tick, 900);
   };
   tick();
@@ -501,6 +552,111 @@ if ("serviceWorker" in navigator) {
   });
 }
 loadJobs(); setInterval(loadJobs, 4000);
+
+/* ---- notification when a download finishes (web push) ---- */
+const pushCard = $("pushCard"), pushBtn = $("pushBtn"), pushNote = $("pushNote");
+const PUSH_OK = ("serviceWorker" in navigator) && ("PushManager" in window) && ("Notification" in window);
+
+function b64ToBytes(b64) {
+  const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+async function swReady() {
+  const reg = await navigator.serviceWorker.register("/sw.js");
+  try { await navigator.serviceWorker.ready; } catch (e) {}
+  return reg;
+}
+
+async function savePush(sub) {
+  const body = { subscription: sub.toJSON ? sub.toJSON() : sub };
+  const r = await fetch("/api/push/subscribe", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return r.ok;
+}
+
+async function pushState() {
+  if (!PUSH_OK) {
+    pushNote.textContent = "المتصفح ده مش بيدعم الإشعارات. على iPhone لازم تثبّت «نزّلها» على الشاشة الأول وبعدين تفعّلها.";
+    pushBtn.style.display = "none";
+    return;
+  }
+  if (Notification.permission === "denied") {
+    pushNote.textContent = "الإشعارات مقفولة من إعدادات الموقع في المتصفح. افتحها من إعدادات الموقع وجرّب تاني.";
+    pushBtn.style.display = "none";
+    return;
+  }
+  let sub = null;
+  try {
+    const reg = await swReady();
+    sub = await reg.pushManager.getSubscription();
+  } catch (e) {}
+  if (sub && Notification.permission === "granted") {
+    pushNote.textContent = "الإشعارات مفعّلة على الجهاز ده ✓ هنبلّغك أول ما أي تحميل يخلص.";
+    pushBtn.textContent = "ابعت إشعار تجربة";
+    pushBtn.dataset.mode = "test";
+  } else {
+    pushBtn.dataset.mode = "on";
+  }
+}
+
+async function enablePush() {
+  if (pushBtn.dataset.mode === "test") {
+    try { await fetch("/api/push/test", { method: "POST" }); } catch (e) {}
+    pushNote.textContent = "بعتناه. لو مجاش إشعار، اتأكد إن إشعارات المتصفح مفتوحة.";
+    return;
+  }
+  setBusy(pushBtn, true, "لحظة…");
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") {
+      pushNote.textContent = "من غير إذن الإشعارات مش هنقدر نبلّغك. تقدر تفتحها من إعدادات الموقع في أي وقت.";
+      return;
+    }
+    const keyResp = await (await fetch("/api/push/key")).json();
+    if (!keyResp.ok || !keyResp.key) { pushNote.textContent = "الإشعارات مش متاحة دلوقتي. جرّب تاني بعد شوية."; return; }
+    const reg = await swReady();
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(keyResp.key) });
+    }
+    const saved = await savePush(sub);
+    if (saved) {
+      pushNote.textContent = "الإشعارات مفعّلة على الجهاز ده ✓ هنبلّغك أول ما أي تحميل يخلص.";
+      pushBtn.textContent = "ابعت إشعار تجربة";
+      pushBtn.dataset.mode = "test";
+    } else {
+      pushNote.textContent = "مش عارف أحفظ الاشتراك. جرّب تاني.";
+    }
+  } catch (e) {
+    pushNote.textContent = "المتصفح رفض تفعيل الإشعارات. جرّب من Chrome أو ثبّت التطبيق.";
+  } finally {
+    setBusy(pushBtn, false);
+  }
+}
+
+if (pushBtn) {
+  pushBtn.onclick = enablePush;
+  pushState();
+}
+
+/* ---- came in from a "download finished" notification ---- */
+(function jobLink() {
+  let params;
+  try { params = new URLSearchParams(location.search); } catch (e) { return; }
+  const jid = params.get("job");
+  if (!jid) return;
+  try { history.replaceState({}, "", "/"); } catch (e) {}
+  state.jobId = jid;
+  infoCard.classList.add("hidden");
+  progCard.classList.remove("hidden");
+  poll();
+})();
 </script>
 <script>window.SUPPORT_EMAIL = "{{ SUPPORT_EMAIL }}";</script>
 <script src="/static/support.js" defer></script>

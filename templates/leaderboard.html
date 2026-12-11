@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>{{ app_name }} — المتصدرين</title>
+<style>
+  :root{--bg:#000;--card:#0a0a0a;--card2:#111;--line:#171717;--txt:#fff;--muted:#8b8b8b;--dim:#6f6f6f;--accent:#c9f24d;--radius:10px}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--txt);min-height:100vh;
+       font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+       font-size:16px;line-height:1.6;padding:18px 14px 40px;display:flex;flex-direction:column;align-items:center}
+  .wrap{width:100%;max-width:560px}
+  header{display:flex;align-items:center;gap:10px;margin:6px 0 18px}
+  .logo{width:38px;height:38px;border-radius:10px;flex:0 0 auto;object-fit:cover}
+  h1{font-size:20px;margin:0;font-weight:800}
+  .sub{color:var(--muted);font-size:12.5px;margin:2px 0 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px}
+  .lbl{font-size:12px;color:var(--dim);letter-spacing:.6px;margin:0 0 10px}
+  .big{font-size:26px;font-weight:800;line-height:1.2}
+  .big small{font-size:13px;color:var(--muted);font-weight:600;margin-inline-start:6px}
+  .row{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .row:last-child{border-bottom:none}
+  .row.me{color:var(--accent)}
+  .rk{flex:0 0 26px;color:var(--dim);font-size:12.5px;font-weight:700;direction:ltr;text-align:center}
+  .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+  .inv{flex:0 0 auto;color:var(--muted);font-size:12.5px}
+  .bn{flex:0 0 auto;color:var(--accent);font-size:12.5px;font-weight:700;min-width:58px;text-align:left;direction:ltr}
+  .empty{color:var(--muted);font-size:14px;text-align:center;padding:12px 0}
+  .note{color:#7d7d7d;font-size:12.5px;line-height:1.8;margin:10px 0 0}
+  .bar{display:flex;gap:10px;margin-top:6px}
+  .btn{display:flex;align-items:center;justify-content:center;flex:1;padding:13px 14px;border-radius:14px;
+       border:1px solid var(--line);background:var(--card2);color:var(--txt);font-size:15px;font-weight:700;
+       font-family:inherit;cursor:pointer;text-decoration:none}
+  .btn.main{background:var(--accent);color:#0a0a0a;border:none;font-weight:800}
+</style>
+<link rel="stylesheet" href="/theme.css?v={{ theme_v }}">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/logo.svg" alt="{{ app_name }}">
+    <div style="flex:1">
+      <h1>المتصدرين</h1>
+      <p class="sub">أكتر 10 بيجيبوا حسابات كل شهر، وبياخدوا نقاط زيادة</p>
+    </div>
+  </header>
+
+  <div class="card">
+    <p class="lbl">دعواتك في الشهر ده ({{ month }})</p>
+    <div class="big">{{ mine }}<small>حساب جابه كودك</small></div>
+    <p class="note">كل حساب جديد يسجل بكودك بياخد {{ 10 }} نقاط على طول، ولو دخلت أول 10 في الشهر بتاخد مكافأة زيادة أول الشهر اللي بعده.</p>
+  </div>
+
+  <div class="card">
+    <p class="lbl">ترتيب الشهر الحالي</p>
+    {% if board %}
+      {% for row in board %}
+      <div class="row{% if row.me %} me{% endif %}">
+        <span class="rk">{{ row.rank }}</span>
+        <span class="nm">{{ row.name }}{% if row.me %} (إنت){% endif %}</span>
+        <span class="inv">{{ row.invites }} دعوة</span>
+        <span class="bn">+{{ row.bonus }}</span>
+      </div>
+      {% endfor %}
+      <p class="note">الأرقام دي بتتحدّث على طول، والمكافأة بتتحوّل لنقاط أول ما الشهر يخلص.</p>
+    {% else %}
+      <div class="empty">لسه محدش جاب حد بكوده الشهر ده. ابقى الأول.</div>
+    {% endif %}
+  </div>
+
+  {% if winners %}
+  <div class="card">
+    <p class="lbl">فايزين شهر {{ prev }}</p>
+    {% for w in winners %}
+    <div class="row">
+      <span class="rk">{{ w.rank }}</span>
+      <span class="nm">{{ w.name }}</span>
+      <span class="inv">{{ w.invites }} دعوة</span>
+      <span class="bn">+{{ w.bonus }}</span>
+    </div>
+    {% endfor %}
+    <p class="note">النقاط دي اتحوّلت لحسابهم وتلاقيها في سجل النقاط.</p>
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <p class="lbl">مكافأة المراكز العشرة</p>
+    <div class="row"><span class="rk">1</span><span class="nm">الأول</span><span class="bn">+{{ bonus[0] }}</span></div>
+    <div class="row"><span class="rk">2</span><span class="nm">التاني</span><span class="bn">+{{ bonus[1] }}</span></div>
+    <div class="row"><span class="rk">3</span><span class="nm">التالت</span><span class="bn">+{{ bonus[2] }}</span></div>
+    <div class="row"><span class="rk">4-6</span><span class="nm">المراكز اللي بعدهم</span><span class="bn">+{{ bonus[5] }} — +{{ bonus[3] }}</span></div>
+    <div class="row"><span class="rk">7-10</span><span class="nm">آخر المراكز العشرة</span><span class="bn">+{{ bonus[9] }} — +{{ bonus[6] }}</span></div>
+    <p class="note">لو فيه تعادل، اللي جابهم الأول بيبقى قدام.</p>
+  </div>
+
+  <div class="bar">
+    <a class="btn main" href="/account">كود الدعوة بتاعك</a>
+    <a class="btn" href="/store">المتجر</a>
+  </div>
+</div>
+{% include "_whatsapp.html" %}
+</body>
+</html>
