@@ -1633,22 +1633,59 @@ def admin_withdrawals():
     status = (request.args.get("status") or "pending").strip()
     if status not in ("pending", "paid", "rejected", "all"):
         status = "pending"
+    q = (request.args.get("q") or "").strip()
     rows = []
     counts = {"pending": 0, "paid": 0, "rejected": 0, "pending_egp": 0.0, "paid_egp": 0.0}
     try:
-        rows = store.list_withdrawals(status)
+        rows = store.list_withdrawals(status, 500, q)
         counts = store.withdrawal_counts()
     except Exception as exc:  # noqa: BLE001
         app.logger.warning("withdraw queue failed: %s", exc)
     for r in rows:
         r["method_name"] = WITHDRAW_METHOD_NAMES.get(r.get("method"), r.get("method"))
         r["when"] = str(r.get("created_at") or "")[:16].replace("T", " ")
+        r["paid_when"] = str(r.get("decided_at") or "")[:16].replace("T", " ")
         r["egp_h"] = ("%g" % float(r.get("egp") or 0))
+    pending = [r for r in rows if r.get("status") == "pending"]
     t = csrf_token()
     return csrf_page(render_template("admin_withdrawals.html", app_name=APP_NAME, rows=rows,
-                                     status=status, counts=counts, csrf=t, me=g.user,
+                                     pending=pending, status=status, q=q, counts=counts,
+                                     csrf=t, me=g.user,
                                      min_points=store.min_withdraw_points(),
                                      per=store.points_per_10egp()), t)
+
+
+@app.get("/admin/withdrawals.csv")
+@admin_required
+def admin_withdrawals_csv():
+    status = (request.args.get("status") or "all").strip()
+    if status not in ("pending", "paid", "rejected", "all"):
+        status = "all"
+    q = (request.args.get("q") or "").strip()
+    rows = []
+    try:
+        rows = store.list_withdrawals(status, 5000, q)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("withdraw csv failed: %s", exc)
+    import csv as _csv
+    import io as _io
+    buf = _io.StringIO()
+    w = _csv.writer(buf)
+    w.writerow(["id", "الحساب", "النقاط", "المبلغ بالجنيه", "الطريقة", "رقم المحفظة",
+                "الحالة", "تاريخ الطلب", "تاريخ القرار", "مرجع التحويل", "ملاحظة"])
+    for r in rows:
+        w.writerow([r.get("id"), r.get("username") or ("#%s" % r.get("user_id")),
+                    r.get("points"), ("%g" % float(r.get("egp") or 0)),
+                    WITHDRAW_METHOD_NAMES.get(r.get("method"), r.get("method")),
+                    r.get("wallet"), r.get("status"),
+                    str(r.get("created_at") or "")[:16].replace("T", " "),
+                    str(r.get("decided_at") or "")[:16].replace("T", " "),
+                    r.get("ref") or "", r.get("note") or ""])
+    body = "\ufeff" + buf.getvalue()
+    resp = make_response(body)
+    resp.headers["Content-Type"] = "text/csv; charset=utf-8"
+    resp.headers["Content-Disposition"] = 'attachment; filename="withdrawals.csv"'
+    return resp
 
 
 @app.post("/admin/withdrawal")
@@ -1662,10 +1699,11 @@ def admin_withdrawal_action():
         return redirect("/admin/withdrawals")
     action = (request.form.get("action") or "").strip()
     note = (request.form.get("note") or "").strip()
+    ref = (request.form.get("ref") or "").strip()
     if action not in ("pay", "reject"):
         return redirect("/admin/withdrawals")
     try:
-        store.decide_withdrawal(wid, action, note)
+        store.decide_withdrawal(wid, action, note, ref)
     except Exception as exc:  # noqa: BLE001
         app.logger.warning("withdraw decision failed: %s", exc)
     return redirect("/admin/withdrawals?status=" + ("paid" if action == "pay" else "rejected"))

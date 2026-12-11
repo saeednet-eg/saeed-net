@@ -106,6 +106,10 @@ def init():
         except Exception:  # noqa: BLE001 - the column is already there
             pass
     # invites and the points shop
+    try:
+        run("ALTER TABLE withdrawals ADD COLUMN ref TEXT")
+    except Exception:  # noqa: BLE001 - already there
+        pass
     for col, kind in (("phone", "TEXT"), ("plan", "TEXT"), ("plan_until", "TEXT"),
                       ("invite_code", "TEXT"), ("points", "INTEGER DEFAULT 0"),
                       ("invited_by", "INTEGER"), ("active_theme", "TEXT"),
@@ -544,14 +548,22 @@ def withdrawals_for(user_id, limit=20):
                (user_id, limit), fetch="all")
 
 
-def list_withdrawals(status="pending", limit=200):
+def list_withdrawals(status="pending", limit=500, q=""):
     base = ("SELECT w.id, w.user_id, w.points, w.egp, w.method, w.wallet, w.status, "
-            "w.created_at, w.decided_at, w.note, u.username "
+            "w.created_at, w.decided_at, w.note, w.ref, u.username "
             "FROM withdrawals w LEFT JOIN users u ON u.id = w.user_id ")
+    where, params = [], []
     if status and status != "all":
-        return run(base + "WHERE w.status = %s ORDER BY w.id ASC LIMIT %s",
-                   (status, limit), fetch="all")
-    return run(base + "ORDER BY w.id DESC LIMIT %s", (limit,), fetch="all")
+        where.append("w.status = %s")
+        params.append(status)
+    q = (q or "").strip()
+    if q:
+        where.append("(u.username ILIKE %s OR w.wallet ILIKE %s)")
+        params += ["%" + q + "%", "%" + q + "%"]
+    sql = base + ("WHERE " + " AND ".join(where) + " " if where else "")
+    sql += "ORDER BY w.id ASC LIMIT %s" if (status and status != "all") else "ORDER BY w.id DESC LIMIT %s"
+    params.append(int(limit))
+    return run(sql, tuple(params), fetch="all") or []
 
 
 def withdrawal_counts():
@@ -594,14 +606,18 @@ def request_withdrawal(user_id, points, method, wallet, min_points=None):
     return True, "ok", left
 
 
-def decide_withdrawal(wid, action, note=""):
+def decide_withdrawal(wid, action, note="", ref=""):
     """Owner marks a pending request paid or rejected. Rejected points go back."""
     row = run("SELECT * FROM withdrawals WHERE id = %s", (wid,), fetch="one")
     if not row or row.get("status") != "pending":
         return False, "not_pending"
     if action == "pay":
-        run("UPDATE withdrawals SET status = 'paid', decided_at = %s, note = %s WHERE id = %s",
-            (now(), (note or "")[:200], wid))
+        try:
+            run("UPDATE withdrawals SET status = 'paid', decided_at = %s, note = %s, ref = %s "
+                "WHERE id = %s", (now(), (note or "")[:200], (ref or "")[:80], wid))
+        except Exception:  # noqa: BLE001 - older database without the column
+            run("UPDATE withdrawals SET status = 'paid', decided_at = %s, note = %s WHERE id = %s",
+                (now(), (note or "")[:200], wid))
         return True, "paid"
     if action == "reject":
         run("UPDATE withdrawals SET status = 'rejected', decided_at = %s, note = %s WHERE id = %s",

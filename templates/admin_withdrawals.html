@@ -43,6 +43,18 @@
   input[type=text]{padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:#0f0f0f;color:var(--txt);font-size:13px;font-family:inherit;width:100%}
   .foot{color:var(--dim);font-size:11.5px;text-align:center;margin-top:6px}
   a.back{font-size:13px;color:#9a9a9a;text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:7px 12px}
+  .searchRow{display:flex; gap:8px; margin:12px 0 14px; flex-wrap:wrap}
+  .searchRow input[type=text]{flex:1; min-width:160px; background:var(--card2); border:1px solid var(--line);
+        border-radius:10px; color:#fff; font-family:inherit; font-size:13.5px; padding:10px 12px}
+  .sumRow{display:flex; align-items:center; gap:8px; padding:8px 0; border-top:1px solid var(--line);
+          font-size:13px; flex-wrap:wrap}
+  .sumRow:first-of-type{border-top:none}
+  .sumWho{flex:1; min-width:80px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .sumAmt{color:var(--accent); font-weight:800; direction:ltr}
+  .sumPts{color:#8b8b8b; font-size:12px}
+  .sumWal{direction:ltr; color:#c9c9c9; font-size:12.5px}
+  .copyBtn{background:var(--card2); border:1px solid var(--line); color:#fff; border-radius:8px;
+           font-family:inherit; font-size:11.5px; font-weight:700; padding:5px 9px; cursor:pointer}
 </style>
 </head>
 <body>
@@ -73,6 +85,28 @@
     <a href="/admin/withdrawals?status=all" class="{% if status == 'all' %}on{% endif %}">الكل</a>
   </div>
 
+  <form method="get" action="/admin/withdrawals" class="searchRow">
+    <input type="hidden" name="status" value="{{ status }}">
+    <input type="text" name="q" value="{{ q or '' }}" placeholder="دوّر باسم الحساب أو رقم المحفظة">
+    <button class="mini" type="submit">دوّر</button>
+    <a class="mini" href="/admin/withdrawals.csv?status={{ status }}{% if q %}&q={{ q|urlencode }}{% endif %}">نزّل CSV</a>
+  </form>
+
+  {% if status == 'pending' and pending %}
+  <div class="card" style="padding:10px 14px">
+    <p class="kv" style="margin:0 0 6px;color:#8b8b8b">ملخص سريع للتحويل — الرقم والمبلغ جنب بعض</p>
+    {% for r in pending %}
+    <div class="sumRow">
+      <span class="sumWho">{{ r.username or ('#' ~ r.user_id) }}</span>
+      <span class="sumAmt">{{ r.egp_h }} جنيه</span>
+      <span class="sumPts">{{ r.points }} نقطة</span>
+      <span class="sumWal">{{ r.wallet }}</span>
+      <button class="copyBtn" type="button" data-copy="{{ r.wallet }}">نسخ</button>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
   {% for r in rows %}
   <div class="req" id="w{{ r.id }}">
     <div class="top">
@@ -80,7 +114,7 @@
         <div class="who">{{ r.username or ('حساب #' ~ r.user_id) }}</div>
         <div class="kv">{{ r.method_name }} · محفظة <span class="wallet">{{ r.wallet }}</span></div>
         <div class="kv">{{ r.when }}</div>
-        {% if r.status != 'pending' %}<div class="kv">اتقرر: {{ (r.decided_at or '')[:16].replace('T',' ') }}{% if r.note %} · {{ r.note }}{% endif %}</div>{% endif %}
+        {% if r.status != 'pending' %}<div class="kv">اتقرر: {{ r.paid_when }}{% if r.ref %} · مرجع: {{ r.ref }}{% endif %}{% if r.note %} · {{ r.note }}{% endif %}</div>{% endif %}
       </div>
       <div style="text-align:left">
         <div class="amt">{{ r.points }} نقطة</div>
@@ -94,6 +128,7 @@
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="withdrawal_id" value="{{ r.id }}">
         <input type="hidden" name="action" value="pay">
+        <input type="text" name="ref" placeholder="مرجع التحويل (اختياري)" maxlength="80" style="width:170px">
         <button class="mini pay" type="submit">حوّلت — علّم مدفوع</button>
       </form>
       <form method="post" action="/admin/withdrawal" style="margin:0;display:flex;gap:8px;align-items:center">
@@ -112,5 +147,16 @@
 
   <p class="foot">لما تعلّم الطلب مدفوع، النقاط بتفضل مخصومة. لو رفضت، النقاط بترجع للحساب تلقائي.</p>
 </div>
+<script>
+document.addEventListener("click", function (e) {
+  const b = e.target.closest(".copyBtn");
+  if (!b) return;
+  const txt = b.getAttribute("data-copy") || "";
+  function done(ok) { b.textContent = ok ? "اتنسخ ✓" : "انسخه بإيدك"; setTimeout(function(){ b.textContent = "نسخ"; }, 1600); }
+  try {
+    navigator.clipboard.writeText(txt).then(function(){ done(true); }, function(){ done(false); });
+  } catch (err) { done(false); }
+});
+</script>
 </body>
 </html>
