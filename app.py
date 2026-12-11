@@ -362,8 +362,13 @@ def clean_url(raw):
     was_short = any(short_host == h or short_host.endswith("." + h) for h in SHORT_HOSTS)
     resolved = resolve_short(url)
     if was_short:
-        after = (urlsplit(resolved).netloc or "").lower().split(":")[0]
-        if any(after == h or after.endswith("." + h) for h in SHORT_HOSTS):
+        p2 = urlsplit(resolved)
+        after = (p2.netloc or "").lower().split(":")[0]
+        dead = any(after == h or after.endswith("." + h) for h in SHORT_HOSTS)
+        if not dead and after.endswith("tiktok.com"):
+            path = p2.path or ""
+            dead = "/video/" not in path and "/photo/" not in path
+        if dead:
             # it never turned into a real video address: the share link is dead
             raise ValueError("اللينك المختصر ده مش شغال. افتحه في المتصفح الأول، وبعدين انسخ اللينك الكامل.")
     return tidy_link(resolved)
