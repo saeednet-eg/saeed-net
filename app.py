@@ -283,6 +283,19 @@ BAD_SCHEMES = ("file:", "ftp:", "gopher:", "data:", "javascript:")
 # --------------------------------------------------------------------------- #
 # helpers
 # --------------------------------------------------------------------------- #
+YT_HOSTS = ("youtube.com", "youtu.be", "youtube-nocookie.com", "googlevideo.com")
+YT_MESSAGE = "يوتيوب مش مدعوم دلوقتي. جرّب تيك توك أو إنستجرام أو فيسبوك أو أي موقع تاني."
+
+
+def is_youtube(url):
+    try:
+        host = (urlsplit(url or "").netloc or "").lower()
+    except Exception:  # noqa: BLE001
+        return False
+    host = host.split(":")[0]
+    return any(host == h or host.endswith("." + h) for h in YT_HOSTS)
+
+
 def clean_url(raw):
     """Return a normalised http(s) URL or raise ValueError with an Arabic text."""
     url = (raw or "").strip()
@@ -2213,6 +2226,9 @@ def api_info():
     except ValueError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
 
+    if is_youtube(url):
+        return jsonify({"ok": False, "unsupported": True, "error": YT_MESSAGE}), 200
+
     flat = looks_playlist(url)
     cmd = ytdlp_cmd() + base_args()
     if flat:
@@ -2457,6 +2473,9 @@ def api_download():
         url = clean_url(data.get("url"))
     except ValueError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
+
+    if is_youtube(url):
+        return jsonify({"ok": False, "unsupported": True, "error": YT_MESSAGE}), 200
 
     quality = str(data.get("quality") or "0")
     if quality not in ("0", "audio", "1080", "720", "480", "360", "240"):
