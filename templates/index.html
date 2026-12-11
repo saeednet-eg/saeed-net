@@ -146,6 +146,7 @@
         <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 2a6 6 0 0 0-6 6v3.6l-1.6 2.7A1 1 0 0 0 5.3 16h13.4a1 1 0 0 0 .9-1.7L18 11.6V8a6 6 0 0 0-6-6zm0 20a2.6 2.6 0 0 0 2.5-2h-5A2.6 2.6 0 0 0 12 22z"/></svg>
         <span id="bellBadge" class="bellBadge hidden">0</span>
       </a>
+      <button class="navlink" id="soundBtn" type="button" aria-label="الصوت">🔔</button>
       <a class="navlink" href="/files">ملفاتي</a>
       <a class="navlink" href="/leaderboard">المتصدرين</a>
       <a class="navlink" href="/qr">كود الموقع</a>
@@ -255,6 +256,7 @@
     <p class="lbl">إشعار التحميل</p>
     <p class="pushNote" id="pushNote">فعّل الإشعارات ونبلّغك على الموبايل أول ما التحميل يخلص، حتى لو قفلت الصفحة.</p>
     <button class="btn ghost" id="pushBtn">فعّل الإشعارات</button>
+    <button class="btn ghost hidden" id="pushOffBtn">اقفل الإشعارات على الجهاز ده</button>
   </div>
 
   <footer>
@@ -539,6 +541,7 @@ function poll() {
       return;
     }
     if (d.status === "done") {
+      doneChime();
       progBox.classList.add("hidden");
       doneBox.classList.remove("hidden");
       barFill.style.width = "100%";
@@ -728,10 +731,76 @@ function refreshBell() {
     }
   }).catch(function () {});
 }
-refreshBell(); setInterval(refreshBell, 30000);
+let bellLast = null;
+function refreshBell2() {
+  fetch("/api/notices/unread").then(function (r) { return r.json(); }).then(function (d) {
+    if (!d || typeof d.count !== "number") return;
+    if (bellLast !== null && d.count > bellLast) ding();
+    bellLast = d.count;
+  }).catch(function () {});
+}
+refreshBell2(); setInterval(refreshBell2, 30000);
+
+/* ---- a short sound for "your download is ready" and for a new notification ---- */
+let audioCtx = null, soundOn = true;
+try { soundOn = localStorage.getItem("snSound") !== "off"; } catch (e) {}
+function audioReady() {
+  if (!soundOn) return null;
+  try {
+    if (!audioCtx) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return null;
+      audioCtx = new C();
+    }
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    return audioCtx;
+  } catch (e) { return null; }
+}
+function tone(ctx, freq, at, dur, gain) {
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = "sine"; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, ctx.currentTime + at);
+  g.gain.exponentialRampToValueAtTime(gain, ctx.currentTime + at + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + dur);
+  o.connect(g); g.connect(ctx.destination);
+  o.start(ctx.currentTime + at); o.stop(ctx.currentTime + at + dur + 0.02);
+}
+function ding() {
+  const ctx = audioReady();
+  if (!ctx) return;
+  try { tone(ctx, 880, 0, 0.12, 0.06); tone(ctx, 1320, 0.13, 0.16, 0.05); } catch (e) {}
+}
+function doneChime() {
+  const ctx = audioReady();
+  if (!ctx) return;
+  try { tone(ctx, 660, 0, 0.1, 0.05); tone(ctx, 880, 0.1, 0.12, 0.05); tone(ctx, 1100, 0.22, 0.18, 0.045); } catch (e) {}
+}
+/* the browser only lets audio start after a tap, so wake it on the first one */
+["pointerdown", "keydown", "touchstart"].forEach(function (ev) {
+  window.addEventListener(ev, function once() {
+    audioReady();
+    window.removeEventListener(ev, once);
+  }, { once: true, passive: true });
+});
+const soundBtn = $("soundBtn");
+function paintSound() {
+  if (!soundBtn) return;
+  soundBtn.textContent = soundOn ? "🔔" : "🔕";
+  soundBtn.title = soundOn ? "الصوت شغال — دوس تكتمه" : "الصوت مقفول — دوس تشغله";
+}
+if (soundBtn) {
+  paintSound();
+  soundBtn.onclick = function () {
+    soundOn = !soundOn;
+    try { localStorage.setItem("snSound", soundOn ? "on" : "off"); } catch (e) {}
+    paintSound();
+    if (soundOn) ding();
+  };
+}
 
 /* ---- notification when a download finishes (web push) ---- */
 const pushCard = $("pushCard"), pushBtn = $("pushBtn"), pushNote = $("pushNote");
+const pushOffBtn = $("pushOffBtn");
 const PUSH_OK = ("serviceWorker" in navigator) && ("PushManager" in window) && ("Notification" in window);
 
 function b64ToBytes(b64) {
@@ -777,8 +846,10 @@ async function pushState() {
     pushNote.textContent = "الإشعارات مفعّلة على الجهاز ده ✓ هنبلّغك أول ما أي تحميل يخلص.";
     pushBtn.textContent = "ابعت إشعار تجربة";
     pushBtn.dataset.mode = "test";
+    pushOffBtn.classList.remove("hidden");
   } else {
     pushBtn.dataset.mode = "on";
+    pushOffBtn.classList.add("hidden");
   }
 }
 
@@ -819,6 +890,23 @@ async function enablePush() {
 
 if (pushBtn) {
   pushBtn.onclick = enablePush;
+  if (pushOffBtn) {
+    pushOffBtn.onclick = async function () {
+      try {
+        const reg = await swReady();
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) {
+          await fetch("/api/push/unsubscribe", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ endpoint: sub.endpoint }) });
+          await sub.unsubscribe();
+        }
+      } catch (e) {}
+      pushNote.textContent = "الإشعارات مقفولة على الجهاز ده. تقدر تفعّلها تاني في أي وقت.";
+      pushBtn.textContent = "فعّل الإشعارات";
+      pushBtn.dataset.mode = "on";
+      pushOffBtn.classList.add("hidden");
+    };
+  }
   pushState();
 }
 
