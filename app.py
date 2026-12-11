@@ -99,6 +99,15 @@ def theme_for_request():
     return THEME_BY_ID.get(tid, DEFAULT_THEME)
 
 
+@app.context_processor
+def inject_theme():
+    """Templates get the current look's id so the stylesheet URL changes with it."""
+    try:
+        return {"theme_v": theme_for_request()["id"]}
+    except Exception:  # noqa: BLE001
+        return {"theme_v": DEFAULT_THEME["id"]}
+
+
 GLYPH_PATHS = {
     "arrow": '<path d="M60 40v44m0 0L44 68m16 16l16-16M40 116h40" fill="none" '
              'stroke="#0a0a0a" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>',
