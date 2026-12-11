@@ -28,7 +28,10 @@
     display:flex; flex-direction:column; align-items:center;
   }
   .wrap{width:100%; max-width:560px}
-  header{display:flex; align-items:center; gap:12px; margin:0 0 18px}
+  header{display:flex; align-items:center; gap:12px; margin:0 0 14px; flex-wrap:wrap}
+  .navrow{display:flex; align-items:center; gap:14px; flex:1 0 100%; overflow-x:auto;
+          padding:2px 0 2px; scrollbar-width:none; -webkit-overflow-scrolling:touch}
+  .navrow::-webkit-scrollbar{display:none}
   .logo{width:38px; height:38px; border-radius:10px; display:block; object-fit:cover;
         background:none; box-shadow:none; padding:0; font-size:0}
   h1{font-size:30px; margin:0; font-weight:800; letter-spacing:-1px; line-height:1.1; color:#fff}
@@ -108,17 +111,19 @@
       <h1>{{ app_name }}</h1>
       <p class="sub">حمّل فيديو أو صوت من أي موقع بجودة تختارها</p>
     </div>
-    {% if g.user and g.user.is_admin %}
-    <a class="navlink" href="/admin" style="border-color:rgba(201,242,77,.55);color:#d9f78a">لوحة المالك</a>
-    {% endif %}
-    <a class="navlink" href="/files">ملفاتي</a>
-    <a class="navlink" href="/store">المتجر</a>
-    <a class="navlink" href="/withdraw">سحب</a>
-    <a class="navlink" href="/account">حسابي</a>
-    <form method="post" action="/logout" style="margin:0">
-      <input type="hidden" name="csrf" value="{{ csrf or '' }}">
-      <button class="navlink" type="submit">خروج</button>
-    </form>
+    <div class="navrow">
+      {% if g.user and g.user.is_admin %}
+      <a class="navlink" href="/admin" style="color:#d9f78a">لوحة المالك</a>
+      {% endif %}
+      <a class="navlink" href="/files">ملفاتي</a>
+      <a class="navlink" href="/store">المتجر</a>
+      <a class="navlink" href="/withdraw">سحب</a>
+      <a class="navlink" href="/account">حسابي</a>
+      <form method="post" action="/logout" style="margin:0">
+        <input type="hidden" name="csrf" value="{{ csrf or '' }}">
+        <button class="navlink" type="submit">خروج</button>
+      </form>
+    </div>
   </header>
 
   <div class="badges">
