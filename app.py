@@ -43,7 +43,7 @@ PROXY = os.environ.get("PROXY", "").strip()
 EXTRA_ARGS = os.environ.get("YTDLP_EXTRA_ARGS", "").strip()
 # YouTube refuses datacenter IPs on the default web client. Asking yt-dlp for a list of
 # clients makes it try them in order until one answers, with no cookies and no proxy.
-YT_CLIENT = os.environ.get("YT_CLIENT", "tv_embedded,ios,android_vr,mweb,web").strip()
+YT_CLIENT = os.environ.get("YT_CLIENT", "").strip()
 
 MAX_CONCURRENT = int(os.environ.get("MAX_CONCURRENT", "2"))
 MAX_JOB_SECONDS = int(os.environ.get("MAX_JOB_SECONDS", "900"))       # 15 min per download
