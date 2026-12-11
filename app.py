@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Saeed net - simple self-hosted video / audio downloader.
+نزّلها - simple self-hosted video / audio downloader.
 
 Paste a link, pick a quality, get the file. Built on yt-dlp + ffmpeg.
 """
@@ -31,7 +31,7 @@ from flask import (Flask, g, jsonify, make_response, redirect, render_template,
 
 import store
 
-APP_NAME = os.environ.get("SITE_NAME", "Saeed net")
+APP_NAME = os.environ.get("SITE_NAME", "نزّلها")
 
 BASE_TMP = Path(os.environ.get("DOWNLOAD_DIR") or (Path(os.environ.get("TMPDIR") or "/tmp") / "saeed-net"))
 BASE_TMP.mkdir(parents=True, exist_ok=True)

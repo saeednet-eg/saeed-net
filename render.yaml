@@ -7,7 +7,7 @@ services:
     healthCheckPath: /healthz
     envVars:
       - key: SITE_NAME
-        value: Saeed net
+        value: نزّلها
       - key: DOWNLOAD_DIR
         value: /tmp/saeed-net
       - key: MAX_CONCURRENT

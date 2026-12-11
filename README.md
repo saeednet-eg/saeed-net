@@ -1,4 +1,4 @@
-# Saeed net — video & audio downloader
+# نزّلها — video & audio downloader
 
 A small self-hosted web app: paste a link, pick a quality, get the file.
 Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp) + ffmpeg, so it works with
@@ -44,7 +44,7 @@ Open it on a phone on the same Wi-Fi: `http://<computer-lan-ip>:8080`.
 
 1. Push this folder to a GitHub repo.
 2. Render → New → Blueprint → pick the repo. `render.yaml` does the rest
-   (Docker runtime, `/healthz` health check, `SITE_NAME=Saeed net`).
+   (Docker runtime, `/healthz` health check, `SITE_NAME=نزّلها`).
    Or: New → Web Service → Runtime **Docker** → it reads the `Dockerfile`.
 3. Free-tier facts: the service sleeps after ~15 minutes idle (first visit then
    takes ~50s to wake), 512 MB RAM, ephemeral disk, single instance.
@@ -65,7 +65,7 @@ docker run -p 8080:8080 -e PORT=8080 saeed-net
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `8080` | Port to listen on (Render sets this). |
-| `SITE_NAME` | `Saeed net` | Page title / brand. |
+| `SITE_NAME` | `نزّلها` | Page title / brand. |
 | `DOWNLOAD_DIR` | `$TMPDIR/saeed-net` | Where files are written. |
 | `MAX_CONCURRENT` | `2` | Parallel downloads (`1` on small hosts). |
 | `MAX_JOB_SECONDS` | `900` | Hard timeout per download. |

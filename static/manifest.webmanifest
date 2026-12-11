@@ -1,7 +1,7 @@
 {
-  "name": "Saeed net",
-  "short_name": "Saeed net",
-  "description": "حمّل فيديو أو صوت من أي موقع بجودة تختارها",
+  "name": "نزّلها",
+  "short_name": "نزّلها",
+  "description": "نزّل فيديو أو صوت من أي موقع بجودة تختارها وتشوف حجمها قبل التنزيل",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "/",

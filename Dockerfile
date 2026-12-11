@@ -14,7 +14,7 @@ COPY . .
 
 # downloads go to a temp dir inside the container; nothing is kept long-term
 ENV DOWNLOAD_DIR=/tmp/saeed-net \
-    SITE_NAME="Saeed net" \
+    SITE_NAME="نزّلها" \
     PORT=8080 \
     PYTHONUNBUFFERED=1
 
