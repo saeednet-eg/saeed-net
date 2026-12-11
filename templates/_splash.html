@@ -1,4 +1,4 @@
-{# Opening splash: once per session, ~0.9s, never blocks the page, respects reduced motion. #}
+{# Opening splash: plays on every fresh load of the app, ~1s, never blocks the page, respects reduced motion. #}
 <div id="snSplash" aria-hidden="true">
   <div class="snSplashInner">
     <img src="/logo.svg" alt="">
@@ -22,7 +22,6 @@
   #snSplash .snSplashInner,#snSplash .snSplashName{animation:none;opacity:1;transform:none}
 }
 </style>
-<link rel="stylesheet" href="/theme.css?v={{ theme_v }}">
 <script>
 (function(){
   var el=document.getElementById('snSplash');
@@ -30,27 +29,19 @@
   function drop(){ if(el.parentNode) el.parentNode.removeChild(el); }
   var reduce=false;
   try{ reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){}
-  var seen=false;
-  try{ seen=sessionStorage.getItem('snSplashShown')==='1'; }catch(e){}
-  if(seen){ drop(); return; }               /* only on a real app launch, not every page */
-  try{ sessionStorage.setItem('snSplashShown','1'); }catch(e){}
-  if(reduce){ drop(); return; }
-  var t0=Date.now(), done=false;
-  function hide(minMs){
+  if(reduce){ drop(); return; }             /* the system asks for less motion: skip it */
+  /* plays on every load of the app, not once per session, and stays long enough to be seen */
+  var MIN_MS=760, t0=Date.now(), done=false;
+  function hide(){
     if(done) return; done=true;
-    var wait=Math.max(0, minMs-(Date.now()-t0));
+    var wait=Math.max(0, MIN_MS-(Date.now()-t0));
     setTimeout(function(){
       el.classList.add('off');
       setTimeout(drop, 320);
     }, wait);
   }
-  var signedIn = document.documentElement.getAttribute('data-signed-in')==='1';
-  function onLoad(){
-    var fast = (Date.now()-t0) < 260;
-    hide(signedIn && fast ? 0 : 620);       /* signed in + fast page: get out of the way */
-  }
-  if(document.readyState==='complete') onLoad();
-  else window.addEventListener('load', onLoad);
-  setTimeout(function(){ hide(620); }, 1200); /* hard cap, never longer */
+  if(document.readyState==='complete') hide();
+  else window.addEventListener('load', hide);
+  setTimeout(hide, 1600);                   /* hard cap: never longer than this */
 })();
 </script>
