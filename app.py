@@ -2318,6 +2318,88 @@ def admin_settings():
     return redirect("/admin")
 
 
+# --------------------------------------------------------------------------- #
+# pausing a whole section from the owner panel
+# --------------------------------------------------------------------------- #
+SECTIONS = [
+    ("downloader", "التحميل (الرئيسية والتحميلات)",
+     ("/", "/api/info", "/api/download", "/api/job", "/api/jobs", "/api/file")),
+    ("files", "ملفاتي", ("/files",)),
+    ("store", "المتجر", ("/store",)),
+    ("withdraw", "السحب", ("/withdraw",)),
+    ("leaderboard", "المتصدرين", ("/leaderboard",)),
+    ("pro", "خطة Pro", ("/pro",)),
+    ("qr", "كود الموقع", ("/qr",)),
+    ("support", "الدعم الفني", ("/support", "/api/support/")),
+    ("notifications", "الإشعارات", ("/notifications", "/api/notices/")),
+]
+SECTION_BY_NAME = {s[0]: s for s in SECTIONS}
+
+
+def section_for_path(path):
+    """Which section a request belongs to, longest prefix first."""
+    best = None
+    for name, _label, prefixes in SECTIONS:
+        for pre in prefixes:
+            if path == pre or (pre != "/" and path.startswith(pre)) or (pre == "/" and path == "/"):
+                if best is None or len(pre) > len(best[1]):
+                    best = (name, pre)
+    return best[0] if best else None
+
+
+@app.before_request
+def section_guard():
+    if request.path.startswith("/admin") or request.path.startswith("/static/"):
+        return None
+    if request.path in ("/login", "/signup", "/logout", "/theme.css", "/logo.svg",
+                        "/healthz", "/sw.js", "/manifest.webmanifest", "/updates"):
+        return None
+    name = section_for_path(request.path)
+    if not name:
+        return None
+    user = current_user()
+    if user and user.get("is_admin"):
+        return None          # the owner can always get back in to switch it on
+    try:
+        if store.section_on(name):
+            return None
+    except Exception:  # noqa: BLE001 - a settings hiccup must not take the site down
+        return None
+    label = SECTION_BY_NAME.get(name, ("", "القسم"))[1]
+    if request.path.startswith("/api/"):
+        return jsonify({"ok": False, "section_off": True,
+                        "error": "القسم متوقف مؤقتاً. جرّب تاني بعد شوية."}), 503
+    t = csrf_token()
+    return csrf_page(render_template("section_off.html", app_name=APP_NAME, label=label,
+                                     csrf=t), t, 503)
+
+
+@app.get("/admin/sections")
+@admin_required
+def admin_sections():
+    rows = []
+    for name, label, prefixes in SECTIONS:
+        try:
+            on = store.section_on(name)
+        except Exception:  # noqa: BLE001
+            on = True
+        rows.append({"name": name, "label": label, "on": on, "paths": prefixes})
+    t = csrf_token()
+    return csrf_page(render_template("admin_sections.html", app_name=APP_NAME, rows=rows,
+                                     me=g.user, csrf=t), t)
+
+
+@app.post("/admin/sections")
+@admin_required
+def admin_sections_save():
+    if not csrf_ok():
+        return redirect("/admin/sections")
+    name = request.form.get("name") or ""
+    if name in SECTION_BY_NAME:
+        store.section_set(name, request.form.get("on") == "1")
+    return redirect("/admin/sections")
+
+
 GUEST_COOKIE = "sn_guest"
 GUEST_PATHS = ("/api/info", "/api/download", "/api/job/", "/api/jobs", "/api/file/")
 

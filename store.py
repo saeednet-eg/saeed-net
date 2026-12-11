@@ -1102,3 +1102,14 @@ def decide_pro_request(rid, action, days=30):
     else:
         return False
     return True
+
+
+# --------------------------------------------------------------------------- #
+# the owner can pause any part of the site
+# --------------------------------------------------------------------------- #
+def section_on(name):
+    return (get_setting("section_" + name, "on") or "on") == "on"
+
+
+def section_set(name, on):
+    set_setting("section_" + name, "on" if on else "off")
