@@ -687,9 +687,10 @@ def alert_new_withdrawal(wd, username):
         egp_txt = "%g" % float(wd.get("egp_h") or wd.get("egp") or 0)
     except (TypeError, ValueError):
         egp_txt = str(wd.get("egp_h") or wd.get("egp") or "")
-    title = "%s طلب سحب %s جنيه" % (username, egp_txt)
-    line = "%s نقطة عبر %s — محفظة %s. دوس تفتح الطلب." % (
-        wd.get("points"), method, wd.get("wallet"))
+    # nothing personal on the lock screen: no name, no wallet number, no method.
+    # the account, method and wallet stay behind the owner login the tap opens.
+    title = "طلب سحب جديد — %s جنيه" % egp_txt
+    line = "دوس تفتح الطلب وتشوف التفاصيل في اللوحة."
     owners = owner_ids()
     pushed = 0
     for uid in owners:
