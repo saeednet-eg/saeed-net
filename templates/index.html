@@ -149,6 +149,23 @@
   #progPct{font-size:15px}
   .okHead{font-size:15.5px}
   footer{margin-top:26px; font-size:11.5px}
+
+  .siteList{display:flex; flex-wrap:wrap; gap:7px; margin-top:12px}
+  .siteList .pf{
+    display:inline-flex; align-items:center; gap:6px;
+    font-size:12.5px; font-weight:600; color:#c2cee4;
+    background:var(--card2); border:1px solid var(--line);
+    padding:6px 10px; border-radius:11px;
+  }
+  .siteList .pf svg{width:15px; height:15px; flex:0 0 auto; display:block; color:#8ea2c4}
+  .pf.yt svg{color:#ff3b5c}
+  .pf.tt svg{color:#eef4ff}
+  .pf.ig svg{color:#e05a9a}
+  .pf.fb svg{color:#5b9bf8}
+  .pf.x svg{color:#e8eefc}
+  .pf.sc svg{color:#ff8a4c}
+  .pf.vm svg{color:#4fc4e8}
+  .pf.any svg{color:#8ea2c4}
 </style>
 </head>
 <body>
@@ -184,7 +201,14 @@
     </div>
     <button class="btn" id="fetchBtn">هات الجودات</button>
     <div class="siteList">
-      <span>يوتيوب</span><span>تيك توك</span><span>انستجرام</span><span>فيسبوك</span><span>X</span><span>ساوند كلاود</span><span>وأي موقع تاني</span>
+      <span class="pf yt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="5" width="21" height="14" rx="4.4" fill="currentColor"/><path d="M10.2 8.9v6.2l5.3-3.1z" fill="#0b1220"/></svg>يوتيوب</span>
+      <span class="pf tt"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.6 3.2h2.1c.3 1.7 1.5 3 3.2 3.3v2.1a5.4 5.4 0 0 1-3.2-1.1v5.6a4.35 4.35 0 1 1-4.35-4.35c.2 0 .4 0 .55.05v2.2a2.15 2.15 0 1 0 1.6 2.1z"/></svg>تيك توك</span>
+      <span class="pf ig"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17.3" cy="6.8" r="1.25" fill="currentColor"/></svg>انستجرام</span>
+      <span class="pf fb"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.6 21v-6.9h2.3l.4-2.8h-2.7V9.5c0-.8.2-1.35 1.4-1.35h1.5V5.65c-.3 0-1.2-.1-2.3-.1-2.3 0-3.85 1.4-3.85 3.95v2.2H8.1v2.8h2.25V21z"/></svg>فيسبوك</span>
+      <span class="pf x"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4.3 4h3.5l4 5.4L16.4 4h3.3l-6 7.1 6.4 8.9h-3.5l-4.3-5.9-4.8 5.9H4.2l6.6-7.8z"/></svg>X</span>
+      <span class="pf sc"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><rect x="2.6" y="13.4" width="1.9" height="5"/><rect x="5.4" y="11.6" width="1.9" height="6.8"/><rect x="8.2" y="10.4" width="1.9" height="8"/><path d="M11.6 18.4V11a5 5 0 0 1 8.8 2.4 2.6 2.6 0 0 1-.6 5.1z"/></g></svg>ساوند كلاود</span>
+      <span class="pf vm"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M2.6 8.9c.8-.8 1.6-1.2 2.3-1.2.8 0 1.25.5 1.35 1.4.1 1 .2 1.85.4 2.55.15.6.35.9.6.9.25 0 .6-.4 1.05-1.15.45-.75.7-1.35.8-1.85.1-.55-.1-.85-.55-.85-.2 0-.4 0-.6.1.5-1.55 1.4-2.3 2.7-2.3 1 0 1.45.6 1.45 1.85 0 .5-.1 1.1-.3 1.75-.55 1.95-1.85 4-3.5 5.5-1.15 1.05-2.2 1.55-3.1 1.55-.95 0-1.55-.7-1.75-2.05l-.55-2.3c-.2-.8-.45-1.2-.75-1.2-.15 0-.35.05-.55.2z"/></svg>فيميو</span>
+      <span class="pf any"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M3.4 12h17.2M12 3.4c2.6 2.4 2.6 14.8 0 17.2M12 3.4c-2.6 2.4-2.6 14.8 0 17.2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>وأي موقع تاني</span>
     </div>
   </div>
 
