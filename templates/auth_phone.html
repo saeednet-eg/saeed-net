@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>{{ app_name }} — دخول بالموبايل</title>
+<style>
+  :root{--bg:#000;--card:#0a0a0a;--card2:#111;--line:#171717;--txt:#fff;--muted:#8b8b8b;--dim:#6f6f6f;--accent:#c9f24d;--radius:10px}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--txt);min-height:100vh;
+       font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+       font-size:16px;line-height:1.6;padding:26px 20px 40px;display:flex;flex-direction:column;align-items:center}
+  .wrap{width:100%;max-width:420px}
+  header{display:flex;align-items:center;gap:12px;margin:0 0 22px}
+  .logo{width:38px;height:38px;border-radius:10px;object-fit:cover}
+  h1{font-size:22px;margin:0;font-weight:800}
+  .sub{color:var(--muted);font-size:12.5px;margin:2px 0 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
+  label{display:block;font-size:12px;color:var(--dim);letter-spacing:.6px;margin:0 0 8px}
+  input{width:100%;background:var(--card2);border:1px solid var(--line);border-radius:12px;color:#fff;
+        font-family:inherit;font-size:17px;padding:14px;margin:0 0 14px;text-align:center;direction:ltr}
+  input.code{letter-spacing:8px;font-size:22px;font-weight:800}
+  .btn{display:flex;align-items:center;justify-content:center;width:100%;padding:15px 16px;border-radius:14px;
+       border:none;background:var(--accent);color:#0a0a0a;font-size:16px;font-weight:800;font-family:inherit;cursor:pointer}
+  .msg{background:rgba(201,242,77,.08);border:1px solid rgba(201,242,77,.35);color:#d9f78a;
+       border-radius:10px;padding:11px 13px;font-size:13.5px;margin:0 0 16px}
+  .alt{margin-top:16px;font-size:13px;color:var(--muted);text-align:center}
+  .alt a{color:var(--accent);text-decoration:none;font-weight:700}
+</style>
+<link rel="stylesheet" href="/theme.css?v={{ theme_v }}">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/logo.svg" alt="{{ app_name }}">
+    <div>
+      <h1>دخول بالموبايل</h1>
+      <p class="sub">كود على واتساب بدل الباسورد</p>
+    </div>
+  </header>
+
+  {% if message %}<div class="msg">{{ message }}</div>{% endif %}
+
+  <div class="card">
+    {% if step == 'code' %}
+    <form method="post" action="/login/code">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="phone" value="{{ phone }}">
+      <label for="code">الكود اللي وصلك</label>
+      <input class="code" id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
+             maxlength="6" placeholder="000000" required>
+      <button class="btn" type="submit">دخول</button>
+    </form>
+    <p class="alt"><a href="/login/phone">ماجاش الكود؟ اطلب واحد جديد</a></p>
+    {% else %}
+    <form method="post" action="/login/phone">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="phone">رقم الموبايل</label>
+      <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel"
+             placeholder="01012345678" value="{{ phone }}" required>
+      <button class="btn" type="submit">ابعت الكود على واتساب</button>
+    </form>
+    <p class="alt">أول مرة؟ بنعملك حساب تلقائي بالرقم. <a href="/login">دخول بالاسم والباسورد</a></p>
+    {% endif %}
+  </div>
+</div>
+</body>
+</html>

@@ -106,7 +106,7 @@ def init():
         except Exception:  # noqa: BLE001 - the column is already there
             pass
     # invites and the points shop
-    for col, kind in (("invite_code", "TEXT"), ("points", "INTEGER DEFAULT 0"),
+    for col, kind in (("phone", "TEXT"), ("invite_code", "TEXT"), ("points", "INTEGER DEFAULT 0"),
                       ("invited_by", "INTEGER"), ("active_theme", "TEXT"),
                       ("signup_ip", "TEXT"), ("flagged", "INTEGER DEFAULT 0"),
                       ("flag_note", "TEXT"), ("invite_paid", "INTEGER DEFAULT 0")):
@@ -143,6 +143,10 @@ def init():
     run(f"CREATE TABLE IF NOT EXISTS download_events ("
         f"id {idcol}, host TEXT, title TEXT, user_id INTEGER, kind TEXT, "
         f"created_at TEXT NOT NULL)")
+    run(f"CREATE TABLE IF NOT EXISTS otp_codes ("
+        f"id {idcol}, phone TEXT NOT NULL, code_hash TEXT NOT NULL, "
+        f"expires_at TEXT NOT NULL, attempts INTEGER DEFAULT 0, "
+        f"used INTEGER DEFAULT 0, created_at TEXT NOT NULL)")
 
 
 # --------------------------------------------------------------------------- #
@@ -964,3 +968,67 @@ def downloads_by_day(days=14):
 def downloads_total():
     row = run("SELECT COUNT(*) AS n FROM download_events", fetch="one") or {}
     return int(row.get("n") or 0)
+
+
+# --------------------------------------------------------------------------- #
+# signing in with a phone number and a code
+# --------------------------------------------------------------------------- #
+def norm_phone(raw):
+    """Egyptian numbers to one shape: 20XXXXXXXXXX, digits only."""
+    digits = "".join(ch for ch in str(raw or "") if ch.isdigit())
+    if digits.startswith("00"):
+        digits = digits[2:]
+    if digits.startswith("20"):
+        pass
+    elif digits.startswith("0"):
+        digits = "20" + digits[1:]
+    elif len(digits) == 10 and digits.startswith("1"):
+        digits = "20" + digits
+    if len(digits) < 11 or len(digits) > 15:
+        return ""
+    return digits
+
+
+def phone_user(phone):
+    return run("SELECT id, username, COALESCE(points,0) AS points FROM users WHERE phone = %s",
+               (phone,), fetch="one")
+
+
+def set_user_phone(user_id, phone):
+    run("UPDATE users SET phone = %s WHERE id = %s", (phone, int(user_id)))
+
+
+def otp_recent_count(phone, minutes=60):
+    since = (datetime.datetime.now(datetime.timezone.utc)
+             - datetime.timedelta(minutes=minutes)).isoformat(timespec="seconds")
+    row = run("SELECT COUNT(*) AS n FROM otp_codes WHERE phone = %s AND created_at >= %s",
+              (phone, since), fetch="one") or {}
+    return int(row.get("n") or 0)
+
+
+def otp_create(phone, code, ttl_minutes=10):
+    expires = (datetime.datetime.now(datetime.timezone.utc)
+               + datetime.timedelta(minutes=ttl_minutes)).isoformat(timespec="seconds")
+    run("UPDATE otp_codes SET used = 1 WHERE phone = %s AND used = 0", (phone,))
+    run("INSERT INTO otp_codes (phone, code_hash, expires_at, attempts, used, created_at) "
+        "VALUES (%s, %s, %s, 0, 0, %s)",
+        (phone, hash_password(code), expires, now()))
+
+
+def otp_check(phone, code):
+    """True when the code is right, still valid and not already used. One use only."""
+    row = run("SELECT id, code_hash, expires_at, attempts, used FROM otp_codes "
+              "WHERE phone = %s ORDER BY id DESC LIMIT 1", (phone,), fetch="one")
+    if not row or int(row.get("used") or 0):
+        return False
+    if int(row.get("attempts") or 0) >= 5:
+        return False
+    expires = str(row.get("expires_at") or "")
+    if expires < now():
+        return False
+    if not check_password(code, row.get("code_hash") or ""):
+        run("UPDATE otp_codes SET attempts = COALESCE(attempts,0) + 1 WHERE id = %s",
+            (row["id"],))
+        return False
+    run("UPDATE otp_codes SET used = 1 WHERE id = %s", (row["id"],))
+    return True

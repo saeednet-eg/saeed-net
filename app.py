@@ -64,6 +64,121 @@ DB_READY = {"ok": False}
 
 
 # --------------------------------------------------------------------------- #
+# signing in with a phone number and a code sent on WhatsApp
+# --------------------------------------------------------------------------- #
+WA_TOKEN = os.environ.get("WA_TOKEN", "").strip()
+WA_PHONE_ID = os.environ.get("WA_PHONE_ID", "").strip()
+WA_TEMPLATE = os.environ.get("WA_TEMPLATE", "otp_ar").strip()
+WA_LANG = os.environ.get("WA_LANG", "ar").strip()
+PHONE_COOKIE = "sn_phone"
+
+
+def wa_ready():
+    """True once the WhatsApp Cloud API credentials are on the server."""
+    return bool(WA_TOKEN and WA_PHONE_ID)
+
+
+def wa_send_code(phone, code):
+    if not wa_ready():
+        return False
+    import urllib.request
+    url = "https://graph.facebook.com/v21.0/%s/messages" % WA_PHONE_ID
+    payload = {
+        "messaging_product": "whatsapp",
+        "to": phone,
+        "type": "template",
+        "template": {"name": WA_TEMPLATE, "language": {"code": WA_LANG},
+                     "components": [{"type": "body",
+                                     "parameters": [{"type": "text", "text": code}]}]},
+    }
+    req = urllib.request.Request(
+        url, data=json.dumps(payload).encode("utf-8"),
+        headers={"Authorization": "Bearer " + WA_TOKEN,
+                 "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            ok = 200 <= resp.status < 300
+        app.logger.info("otp whatsapp -> %s", ok)
+        return ok
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("otp whatsapp failed: %s", str(exc)[:200])
+        return False
+
+
+def _phone_page(message="", phone="", step="phone", status=200):
+    t = csrf_token()
+    return csrf_page(render_template("auth_phone.html", app_name=APP_NAME, message=message,
+                                     phone=phone, step=step, csrf=t,
+                                     wa=wa_ready()), t, status)
+
+
+@app.get("/login/phone")
+def login_phone_page():
+    return _phone_page(phone=(request.cookies.get(PHONE_COOKIE) or ""))
+
+
+@app.post("/login/phone")
+def login_phone_post():
+    if not csrf_ok():
+        return _phone_page("الصفحة قديمة، جرّب تاني.", status=400)
+    phone = store.norm_phone(request.form.get("phone"))
+    if not phone:
+        return _phone_page("اكتب رقم موبايل مصري صح، مثال 01012345678.", status=400)
+    if not wa_ready():
+        return _phone_page("الدخول بالكود لسه مش متفعّل على السيرفر. استخدم الاسم والباسورد دلوقتي.",
+                           phone=phone, status=503)
+    if store.otp_recent_count(phone, 60) >= 3:
+        return _phone_page("طلبت كود كتير. استنى ساعة وجرّب تاني.", phone=phone, status=429)
+    code = "%06d" % secrets.randbelow(1000000)
+    try:
+        store.otp_create(phone, code, 10)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("otp store failed: %s", exc)
+        return _phone_page("حصلت مشكلة، جرّب تاني.", phone=phone, status=500)
+    if not wa_send_code(phone, code):
+        return _phone_page("مش عارف أبعت الكود على واتساب دلوقتي. جرّب تاني بعد شوية.",
+                           phone=phone, status=502)
+    resp = _phone_page("بعتنالك كود على واتساب. اكتبه تحت.", phone=phone, step="code")
+    resp.set_cookie(PHONE_COOKIE, phone, max_age=600, httponly=True, secure=True,
+                    samesite="Lax", path="/")
+    return resp
+
+
+@app.post("/login/code")
+def login_code_post():
+    if not csrf_ok():
+        return _phone_page("الصفحة قديمة، جرّب تاني.", status=400)
+    phone = store.norm_phone(request.cookies.get(PHONE_COOKIE) or request.form.get("phone"))
+    code = "".join(ch for ch in (request.form.get("code") or "") if ch.isdigit())
+    if not phone or len(code) < 4:
+        return _phone_page("الكود ناقص. جرّب تاني.", phone=phone, step="code", status=400)
+    if not store.otp_check(phone, code):
+        return _phone_page("الكود غلط أو خلص وقته. اطلب كود جديد.", phone=phone,
+                           step="code", status=400)
+    user = store.phone_user(phone)
+    if not user:
+        name = "u" + phone[-6:]
+        for _ in range(6):
+            try:
+                user = store.create_user(name, secrets.token_urlsafe(18), client_ip())
+                break
+            except store.NameTaken:
+                name = "u" + str(secrets.randbelow(10 ** 7))
+            except Exception as exc:  # noqa: BLE001
+                app.logger.warning("phone signup failed: %s", exc)
+                user = None
+                break
+        if not user:
+            return _phone_page("مش عارف أعمل حساب للرقم ده. جرّب تاني.", status=500)
+        store.set_user_phone(user["id"], phone)
+        store.ensure_invite_code(user["id"])
+    token = store.create_session(user["id"])
+    resp = set_session_cookie(make_response(redirect("/")), token)
+    resp.delete_cookie(PHONE_COOKIE, path="/")
+    return resp
+
+
+# --------------------------------------------------------------------------- #
 # the looks shop: each look is an accent colour plus a logo mark
 # --------------------------------------------------------------------------- #
 THEMES = [
@@ -906,7 +1021,7 @@ def auth_page(mode, error="", username="", status=200, next_url="", ref=""):
     html = render_template("auth.html", app_name=APP_NAME, mode=mode,
                            error=error, username=username, csrf=token,
                            next=next_url or "", ref=ref, inviter=inviter,
-                           invite_points=store.invite_points())
+                           invite_points=store.invite_points(), wa=wa_ready())
     resp = make_response(html, status)
     resp.set_cookie(CSRF_COOKIE, token, max_age=60 * 60 * 6,
                     httponly=True, secure=True, samesite="Lax", path="/")
