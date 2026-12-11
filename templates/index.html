@@ -98,6 +98,14 @@
   .spin{width:16px; height:16px; border-radius:50%; border:2px solid rgba(0,0,0,.25);
         border-top-color:#0a0a0a; animation:sp .7s linear infinite}
   @keyframes sp{to{transform:rotate(360deg)}}
+  .opts{margin-top:16px; border-top:1px solid var(--line2); padding-top:12px}
+  .opt{display:flex; align-items:center; gap:9px; font-size:13.5px; color:#c9c9c9; padding:7px 0; cursor:pointer}
+  .opt input{width:17px; height:17px; accent-color:var(--accent)}
+  .trimRow{display:flex; gap:8px; align-items:center; margin:6px 0 2px; flex-wrap:wrap}
+  .trimRow.hidden{display:none}
+  .trimRow input{flex:1; min-width:96px; background:var(--card2); border:1px solid var(--line);
+                 border-radius:10px; color:#fff; font-family:inherit; font-size:14px; padding:10px 12px; text-align:center}
+  .trimRow .hint{color:var(--dim); font-size:11.5px}
   .clipHint{color:#8b8b8b; font-size:12px; margin:6px 0 0; display:flex; align-items:center; gap:6px}
   .clipHint.hidden{display:none}
   .clipHint button{background:none; border:none; color:var(--accent); font-family:inherit;
@@ -206,6 +214,15 @@
     </div>
     <div class="plList hidden" id="plList"></div>
     <div class="plList hidden" id="batchList"></div>
+    <div class="opts">
+      <label class="opt"><input type="checkbox" id="optSubs"> <span>نزّل الترجمة مع الفيديو (لو موجودة)</span></label>
+      <label class="opt"><input type="checkbox" id="optTrim"> <span>اقصص جزء بس</span></label>
+      <div class="trimRow hidden" id="trimRow">
+        <input id="trimFrom" type="text" inputmode="numeric" placeholder="من 00:00" dir="ltr">
+        <input id="trimTo" type="text" inputmode="numeric" placeholder="لـ 00:30" dir="ltr">
+        <span class="hint">مثال 1:20 لـ 2:05</span>
+      </div>
+    </div>
     <div class="qualities" id="qualities"></div>
     <button class="btn" id="dlBtn">تحميل</button>
   </div>
@@ -425,6 +442,22 @@ async function getInfo() {
   }
 }
 
+const optSubs = $("optSubs"), optTrim = $("optTrim"), trimRow = $("trimRow");
+const trimFrom = $("trimFrom"), trimTo = $("trimTo");
+function opts() {
+  return {
+    subs: !!(optSubs && optSubs.checked),
+    start: (optTrim && optTrim.checked && trimFrom) ? trimFrom.value.trim() : "",
+    end: (optTrim && optTrim.checked && trimTo) ? trimTo.value.trim() : "",
+  };
+}
+if (optTrim) {
+  optTrim.onchange = function () {
+    trimRow.classList.toggle("hidden", !optTrim.checked);
+    if (optTrim.checked && trimFrom) trimFrom.focus();
+  };
+}
+
 async function startDownload() {
   clearErr();
   setBusy(dlBtn, true, ARABIC.starting);
@@ -432,7 +465,7 @@ async function startDownload() {
     let ok = 0, first = null, last = "";
     for (let i = 0; i < state.batch.length; i++) {
       try {
-        const r = await post("/api/download", { url: state.batch[i], quality: state.quality, title: "", playlist: false });
+        const r = await post("/api/download", { url: state.batch[i], quality: state.quality, title: "", playlist: false, subs: opts().subs, start: opts().start, end: opts().end });
         if (r.ok) { ok++; if (!first) first = r.job_id; }
         else if (r.error) last = r.error;
       } catch (e) { last = ARABIC.net; }
@@ -457,7 +490,7 @@ async function startDownload() {
     return;
   }
   try {
-    const d = await post("/api/download", { url: state.url, quality: state.quality, title: state.title, playlist: state.playlist });
+    const d = await post("/api/download", { url: state.url, quality: state.quality, title: state.title, playlist: state.playlist, subs: opts().subs, start: opts().start, end: opts().end });
     if (!d.ok) {
       showErr(d.error || "مش عارف أبدأ التحميل.");
       if (d.need_account) {

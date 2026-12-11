@@ -516,7 +516,10 @@ def janitor():
 # --------------------------------------------------------------------------- #
 # download worker
 # --------------------------------------------------------------------------- #
-def build_download_cmd(url, quality, outdir, playlist=False):
+TIME_RE = re.compile(r"^\d{1,2}:\d{2}(:\d{2})?$")
+
+
+def build_download_cmd(url, quality, outdir, playlist=False, subs=False, start="", end=""):
     cmd = ytdlp_cmd() + base_args()
     if playlist:
         # the whole list in one go: one folder per playlist, numbered files inside
@@ -545,6 +548,12 @@ def build_download_cmd(url, quality, outdir, playlist=False):
             fmt = "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b"
         cmd += ["-f", fmt, "--merge-output-format", "mp4"]
 
+    if subs:
+        cmd += ["--write-subs", "--write-auto-subs", "--sub-langs", "ar.*,en.*,ar,en",
+                "--embed-subs", "--convert-subs", "srt"]
+    if start and end and TIME_RE.match(start) and TIME_RE.match(end):
+        cmd += ["--download-sections", "*%s-%s" % (start, end)]
+
     cmd.append(url)
     return cmd
 
@@ -558,7 +567,10 @@ def run_job(job_id):
     with SLOTS:
         job["status"] = "running"
         cmd = build_download_cmd(job["url"], job["quality"], job["dir"],
-                                 playlist=(job.get("kind") == "playlist"))
+                                 playlist=(job.get("kind") == "playlist"),
+                                 subs=bool(job.get("subs")),
+                                 start=job.get("start") or "",
+                                 end=job.get("end") or "")
         cmd.insert(1, "--continue")
         tail = []
         try:
@@ -2482,6 +2494,11 @@ def api_download():
         quality = "0"
 
     kind = "playlist" if data.get("playlist") else "video"
+    subs = bool(data.get("subs"))
+    start = str(data.get("start") or "").strip()
+    end = str(data.get("end") or "").strip()
+    if not (TIME_RE.match(start) and TIME_RE.match(end)) or start >= end:
+        start, end = "", ""
 
     user = getattr(g, "user", None) or {}
     gid = ""
@@ -2511,6 +2528,9 @@ def api_download():
         "user_id": (getattr(g, "user", None) or {}).get("id"),
         "host": host_of(url),
         "guest": gid,
+        "subs": subs,
+        "start": start,
+        "end": end,
         "dir": str(job_dir),
         "status": "queued",
         "percent": 0,
