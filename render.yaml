@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: saeed-net
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /healthz
+    envVars:
+      - key: SITE_NAME
+        value: Saeed net
+      - key: DOWNLOAD_DIR
+        value: /tmp/saeed-net
+      - key: MAX_CONCURRENT
+        value: "1"
+      - key: MAX_JOB_SECONDS
+        value: "600"

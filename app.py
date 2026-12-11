@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Saeed net - simple self-hosted video / audio downloader.
+
+Paste a link, pick a quality, get the file. Built on yt-dlp + ffmpeg.
+"""
+
+import ipaddress
+import os
+import re
+import shlex
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from flask import Flask, jsonify, render_template, request, send_file
+
+APP_NAME = os.environ.get("SITE_NAME", "Saeed net")
+
+BASE_TMP = Path(os.environ.get("DOWNLOAD_DIR") or (Path(os.environ.get("TMPDIR") or "/tmp") / "saeed-net"))
+BASE_TMP.mkdir(parents=True, exist_ok=True)
+
+COOKIES_FILE = os.environ.get("COOKIES_FILE", "").strip()
+PROXY = os.environ.get("PROXY", "").strip()
+EXTRA_ARGS = os.environ.get("YTDLP_EXTRA_ARGS", "").strip()
+
+MAX_CONCURRENT = int(os.environ.get("MAX_CONCURRENT", "2"))
+MAX_JOB_SECONDS = int(os.environ.get("MAX_JOB_SECONDS", "900"))       # 15 min per download
+JOB_TTL_SECONDS = int(os.environ.get("JOB_TTL_SECONDS", "7200"))      # keep files 2 hours
+INFO_TIMEOUT = int(os.environ.get("INFO_TIMEOUT", "60"))
+
+app = Flask(__name__)
+app.config["JSON_AS_ASCII"] = False
+
+JOBS = {}
+JOBS_LOCK = threading.Lock()
+SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT)
+
+PROGRESS_TPL = (
+    "download:PROG:%(progress.downloaded_bytes)s/"
+    "%(progress.total_bytes)s/%(progress.total_bytes_estimate)s"
+)
+
+BAD_SCHEMES = ("file:", "ftp:", "gopher:", "data:", "javascript:")
+
+
+# --------------------------------------------------------------------------- #
+# helpers
+# --------------------------------------------------------------------------- #
+def clean_url(raw):
+    """Return a normalised http(s) URL or raise ValueError with an Arabic text."""
+    url = (raw or "").strip()
+    if not url:
+        raise ValueError("اكتب لينك الأول.")
+    # people paste "youtube.com/watch?v=..." without a scheme
+    if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", url):
+        url = "https://" + url.lstrip("/")
+    low = url.lower()
+    if low.startswith(BAD_SCHEMES):
+        raise ValueError("اللينك لازم يبدأ بـ http أو https.")
+    if not re.match(r"^https?://", low):
+        raise ValueError("اللينك مش صح. الصق لينك الفيديو كامل.")
+    host = re.sub(r"^https?://", "", low).split("/")[0].split(":")[0]
+    if not host or "." not in host:
+        raise ValueError("اللينك مش صح. الصق لينك الفيديو كامل.")
+    if blocked_host(host):
+        raise ValueError("اللينك ده مش مسموح.")
+    return url
+
+
+def blocked_host(host):
+    """True for loopback / private / link-local / reserved addresses.
+
+    Keeps a public instance from being used to poke at internal services
+    (cloud metadata endpoints, the host's own network).
+    """
+    if host in ("localhost", "localhost.localdomain"):
+        return True
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except (socket.gaierror, UnicodeError):
+        return False  # let yt-dlp report the real problem
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            continue
+        if (ip.is_private or ip.is_loopback or ip.is_link_local
+                or ip.is_reserved or ip.is_multicast or ip.is_unspecified):
+            return True
+    return False
+
+
+def safe_name(name, fallback="video"):
+    name = (name or "").strip()
+    name = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", name)
+    name = re.sub(r"\s+", " ", name).strip(" .")
+    if not name:
+        name = fallback
+    return name[:120]
+
+
+def ytdlp_cmd():
+    # works whether yt-dlp was installed with pip or as a standalone binary
+    if shutil.which("yt-dlp"):
+        return ["yt-dlp"]
+    return [sys.executable, "-m", "yt_dlp"]
+
+
+def base_args():
+    args = [
+        "--no-playlist",
+        "--no-warnings",
+        "--no-mtime",
+        "--newline",
+        "--retries", "3",
+        "--fragment-retries", "5",
+        "--socket-timeout", "20",
+    ]
+    if COOKIES_FILE and Path(COOKIES_FILE).is_file():
+        args += ["--cookies", COOKIES_FILE]
+    if PROXY:
+        args += ["--proxy", PROXY]
+    if EXTRA_ARGS:
+        args += shlex.split(EXTRA_ARGS)
+    return args
+
+
+AR_ERRORS = [
+    (r"sign in to confirm|not a bot|confirm you.{0,3}re not a bot",
+     "يوتيوب رفض الطلب من سيرفر الموقع (حماية من البوتات). جرّب تاني بعد شوية، أو حط ملف الكوكيز (COOKIES_FILE) على السيرفر."),
+    (r"private video|login required|account authentication|only works when logged-in|cookies",
+     "المحتوى ده محتاج تسجيل دخول. الموقع مش بيسجّل دخول، فمش هيعرف يوصله."),
+    (r"unsupported url|no video formats found|is not a valid url",
+     "الموقع ده مش مدعوم أو اللينك مش لينك فيديو."),
+    (r"video unavailable|this video is unavailable|has been removed|deleted",
+     "الفيديو مش موجود أو اتحذف."),
+    (r"not available in your country|geo.?restrict|blocked in your country",
+     "الفيديو محجوب جغرافيًا عن سيرفر الموقع."),
+    (r"http error 403|forbidden",
+     "الموقع رفض التحميل (403). جرّب لينك تاني أو بعد شوية."),
+    (r"http error 404|not found",
+     "اللينك مش موجود (404). اتأكد إنك ناسخه صح."),
+    (r"timed out|timeout|connection reset|temporary failure",
+     "الاتصال بالموقع بطيء أو قطع. جرّب تاني."),
+    (r"requested format is not available",
+     "الجودة دي مش متاحة للفيديو ده. اختار جودة تانية."),
+    (r"ffmpeg|ffprobe",
+     "مشكلة في ffmpeg على السيرفر (محتاجينه لتجميع الفيديو أو تحويل الصوت)."),
+]
+
+
+def arabic_error(text):
+    low = (text or "").lower()
+    for pattern, msg in AR_ERRORS:
+        if re.search(pattern, low):
+            return msg
+    return "مش عارف أحمّل اللينك ده. اتأكد إنه شغال وبيفتح في المتصفح، وجرّب تاني."
+
+
+def human_time(seconds):
+    try:
+        seconds = int(seconds or 0)
+    except (TypeError, ValueError):
+        return ""
+    if seconds <= 0:
+        return ""
+    h, rem = divmod(seconds, 3600)
+    m, s = divmod(rem, 60)
+    if h:
+        return f"{h}:{m:02d}:{s:02d}"
+    return f"{m}:{s:02d}"
+
+
+def cleanup_old():
+    now = time.time()
+    with JOBS_LOCK:
+        dead = [jid for jid, j in JOBS.items() if now - j["created"] > JOB_TTL_SECONDS]
+        for jid in dead:
+            j = JOBS.pop(jid)
+            shutil.rmtree(j["dir"], ignore_errors=True)
+    try:
+        for p in BASE_TMP.iterdir():
+            if p.is_dir() and now - p.stat().st_mtime > JOB_TTL_SECONDS:
+                shutil.rmtree(p, ignore_errors=True)
+    except OSError:
+        pass
+
+
+def janitor():
+    while True:
+        time.sleep(600)
+        try:
+            cleanup_old()
+        except Exception:
+            pass
+
+
+# --------------------------------------------------------------------------- #
+# download worker
+# --------------------------------------------------------------------------- #
+def build_download_cmd(url, quality, outdir):
+    cmd = ytdlp_cmd() + base_args()
+    cmd += ["-o", str(Path(outdir) / "%(title).120B.%(ext)s")]
+    cmd += ["--progress-template", PROGRESS_TPL]
+
+    if quality == "audio":
+        cmd += ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"]
+    else:
+        try:
+            height = int(quality)
+        except (TypeError, ValueError):
+            height = 0
+        if height > 0:
+            fmt = (
+                f"bv*[height<={height}][ext=mp4]+ba[ext=m4a]"
+                f"/bv*[height<={height}]+ba"
+                f"/b[height<={height}]/b"
+            )
+        else:
+            fmt = "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b"
+        cmd += ["-f", fmt, "--merge-output-format", "mp4"]
+
+    cmd.append(url)
+    return cmd
+
+
+def run_job(job_id):
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+    if not job:
+        return
+
+    with SLOTS:
+        job["status"] = "running"
+        cmd = build_download_cmd(job["url"], job["quality"], job["dir"])
+        tail = []
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                errors="replace",
+            )
+            assert proc.stdout is not None
+
+            timed_out = {"v": False}
+
+            def _kill():
+                timed_out["v"] = True
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
+            killer = threading.Timer(MAX_JOB_SECONDS, _kill)
+            killer.daemon = True
+            killer.start()
+
+            for line in proc.stdout:
+                line = line.rstrip("\n")
+                if line.startswith("PROG:"):
+                    try:
+                        _, done, total, estimate = line.split(":")
+                        total = int(float(total)) if total not in ("", "NA", "None") else 0
+                        if total <= 0:
+                            total = int(float(estimate)) if estimate not in ("", "NA", "None") else 0
+                        done = int(float(done)) if done not in ("", "NA", "None") else 0
+                        if total > 0:
+                            job["percent"] = max(0, min(99, int(done * 100 / total)))
+                            job["bytes"] = done
+                            job["total_bytes"] = total
+                    except (ValueError, TypeError):
+                        pass
+                elif line.strip():
+                    tail.append(line)
+                    tail = tail[-40:]
+            proc.wait()
+            killer.cancel()
+
+            if timed_out["v"]:
+                job["status"] = "error"
+                job["error"] = "التحميل خد وقت أطول من المسموح. جرّب فيديو أقصر أو جودة أقل."
+                return
+
+            if proc.returncode != 0:
+                job["status"] = "error"
+                job["error"] = arabic_error("\n".join(tail))
+                job["detail"] = "\n".join(tail[-6:])
+                return
+
+            files = [
+                p for p in Path(job["dir"]).iterdir()
+                if p.is_file() and p.suffix.lower() not in (".part", ".ytdl", ".temp", ".json")
+            ]
+            if not files:
+                job["status"] = "error"
+                job["error"] = "التحميل خلص من غير ملف. جرّب لينك تاني."
+                return
+
+            out = max(files, key=lambda p: p.stat().st_size)
+            ext = out.suffix.lstrip(".") or "mp4"
+            job["filename"] = f"{safe_name(job.get('title'))}.{ext}"
+            job["path"] = str(out)
+            job["size"] = out.stat().st_size
+            job["percent"] = 100
+            job["status"] = "done"
+        except FileNotFoundError:
+            job["status"] = "error"
+            job["error"] = "مش لاقي yt-dlp على السيرفر. راجع التثبيت."
+        except Exception as exc:  # noqa: BLE001
+            job["status"] = "error"
+            job["error"] = "حصل خطأ غير متوقع أثناء التحميل. جرّب تاني."
+            job["detail"] = str(exc)[:300]
+
+
+# --------------------------------------------------------------------------- #
+# routes
+# --------------------------------------------------------------------------- #
+@app.get("/")
+def index():
+    return render_template("index.html", app_name=APP_NAME)
+
+
+@app.get("/healthz")
+def healthz():
+    return jsonify({"ok": True, "ytdlp": bool(shutil.which("yt-dlp") or True), "ffmpeg": bool(shutil.which("ffmpeg"))})
+
+
+@app.post("/api/info")
+def api_info():
+    data = request.get_json(silent=True) or {}
+    try:
+        url = clean_url(data.get("url"))
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+    cmd = ytdlp_cmd() + base_args() + ["-J", url]
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=INFO_TIMEOUT, errors="replace"
+        )
+    except subprocess.TimeoutExpired:
+        return jsonify({"ok": False, "error": "الموقع خد وقت طويل في الرد. جرّب تاني."}), 504
+
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return jsonify({"ok": False, "error": arabic_error(proc.stderr or proc.stdout)}), 200
+
+    try:
+        import json as _json
+        info = _json.loads(proc.stdout)
+    except ValueError:
+        return jsonify({"ok": False, "error": "مش عارف أقرا بيانات اللينك ده. جرّب لينك تاني."}), 200
+
+    if info.get("_type") == "playlist":
+        entries = [e for e in (info.get("entries") or []) if e]
+        if not entries:
+            return jsonify({"ok": False, "error": "اللينك ده قائمة تشغيل فاضية."}), 200
+        info = entries[0]
+
+    heights = set()
+    has_audio = False
+    for f in info.get("formats") or []:
+        if f.get("vcodec") not in (None, "none") and f.get("height"):
+            heights.add(int(f["height"]))
+        if f.get("acodec") not in (None, "none"):
+            has_audio = True
+
+    qualities = []
+    if heights:
+        top = max(heights)
+        qualities.append({"key": "0", "label": f"أفضل جودة ({top}p)"})
+        for h in (1080, 720, 480, 360):
+            if top >= h:
+                qualities.append({"key": str(h), "label": f"{h}p"})
+    if has_audio:
+        qualities.append({"key": "audio", "label": "صوت MP3"})
+    if not qualities:
+        qualities = [{"key": "0", "label": "أفضل جودة"}]
+
+    return jsonify({
+        "ok": True,
+        "title": info.get("title") or "",
+        "thumbnail": info.get("thumbnail") or "",
+        "duration": human_time(info.get("duration")),
+        "uploader": info.get("uploader") or info.get("channel") or "",
+        "extractor": (info.get("extractor_key") or info.get("extractor") or ""),
+        "is_live": bool(info.get("is_live")),
+        "max_height": max(heights) if heights else 0,
+        "qualities": qualities,
+        "url": url,
+    })
+
+
+@app.post("/api/download")
+def api_download():
+    data = request.get_json(silent=True) or {}
+    try:
+        url = clean_url(data.get("url"))
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+    quality = str(data.get("quality") or "0")
+    if quality not in ("0", "audio", "1080", "720", "480", "360", "240"):
+        quality = "0"
+
+    cleanup_old()
+    job_id = uuid.uuid4().hex[:12]
+    job_dir = BASE_TMP / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+
+    job = {
+        "id": job_id,
+        "url": url,
+        "quality": quality,
+        "title": safe_name(data.get("title")),
+        "dir": str(job_dir),
+        "status": "queued",
+        "percent": 0,
+        "created": time.time(),
+        "error": "",
+        "filename": "",
+        "path": "",
+        "size": 0,
+    }
+    with JOBS_LOCK:
+        JOBS[job_id] = job
+
+    threading.Thread(target=run_job, args=(job_id,), daemon=True).start()
+    return jsonify({"ok": True, "job_id": job_id})
+
+
+@app.get("/api/job/<job_id>")
+def api_job(job_id):
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if not job:
+            return jsonify({"ok": False, "error": "الطلب ده انتهى أو مش موجود. جرّب تحمّل تاني."}), 404
+        payload = {
+            "ok": True,
+            "status": job["status"],
+            "percent": job["percent"],
+            "bytes": job.get("bytes", 0),
+            "total_bytes": job.get("total_bytes", 0),
+            "filename": job["filename"],
+            "size": job.get("size", 0),
+            "error": job["error"],
+        }
+    return jsonify(payload)
+
+
+@app.get("/api/file/<job_id>")
+def api_file(job_id):
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+    if not job or job["status"] != "done" or not job.get("path"):
+        return jsonify({"ok": False, "error": "الملف مش جاهز."}), 404
+    path = Path(job["path"])
+    if not path.is_file():
+        return jsonify({"ok": False, "error": "الملف اتحذف. جرّب تحمّل تاني."}), 404
+    return send_file(path, as_attachment=True, download_name=job["filename"], max_age=0)
+
+
+threading.Thread(target=janitor, daemon=True).start()
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "8080"))
+    print(f"{APP_NAME} running on http://0.0.0.0:{port}")
+    app.run(host="0.0.0.0", port=port, threaded=True)
