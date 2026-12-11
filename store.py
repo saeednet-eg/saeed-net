@@ -86,6 +86,13 @@ def init():
         f"id {idcol}, user_id INTEGER NOT NULL, url TEXT, title TEXT, "
         f"quality TEXT, size INTEGER, created_at TEXT NOT NULL)")
     run("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+    run(f"CREATE TABLE IF NOT EXISTS support_threads ("
+        f"id {idcol}, token TEXT UNIQUE NOT NULL, user_id INTEGER, name TEXT, "
+        f"created_at TEXT NOT NULL, updated_at TEXT NOT NULL, last_from TEXT)")
+    run(f"CREATE TABLE IF NOT EXISTS support_messages ("
+        f"id {idcol}, thread_id INTEGER NOT NULL, from_role TEXT NOT NULL, "
+        f"body TEXT NOT NULL, created_at TEXT NOT NULL, "
+        f"seen_owner INTEGER DEFAULT 0, seen_visitor INTEGER DEFAULT 0)")
     for col in ("is_admin", "disabled"):
         try:
             run(f"ALTER TABLE users ADD COLUMN {col} INTEGER DEFAULT 0")
@@ -247,3 +254,81 @@ def stats():
         counts[key or "?"] = counts.get(key or "?", 0) + 1
     out["top"] = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)[:5]
     return out
+
+
+# --------------------------------------------------------------------------- #
+# support chat
+# --------------------------------------------------------------------------- #
+def support_thread_by_token(token):
+    if not token:
+        return None
+    return run(f"SELECT * FROM support_threads WHERE token = {PH}", (token,), fetch="one")
+
+
+def support_thread_for_user(user_id):
+    return run(f"SELECT * FROM support_threads WHERE user_id = {PH} ORDER BY id DESC LIMIT 1",
+               (user_id,), fetch="one")
+
+
+def support_thread_by_id(tid):
+    return run(f"SELECT * FROM support_threads WHERE id = {PH}", (tid,), fetch="one")
+
+
+def support_create_thread(token, user_id, name):
+    ts = now()
+    run(f"INSERT INTO support_threads (token, user_id, name, created_at, updated_at, last_from) "
+        f"VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH})",
+        (token, user_id, name or "", ts, ts, "visitor"))
+    return support_thread_by_token(token)
+
+
+def support_add_message(thread_id, role, body):
+    ts = now()
+    run(f"INSERT INTO support_messages (thread_id, from_role, body, created_at, "
+        f"seen_owner, seen_visitor) VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH})",
+        (thread_id, role, body, ts, 1 if role == "owner" else 0,
+         1 if role == "visitor" else 0))
+    run(f"UPDATE support_threads SET updated_at = {PH}, last_from = {PH} WHERE id = {PH}",
+        (ts, role, thread_id))
+    row = run(f"SELECT id FROM support_messages WHERE thread_id = {PH} ORDER BY id DESC LIMIT 1",
+              (thread_id,), fetch="one")
+    return int(row["id"]) if row else 0
+
+
+def support_messages(thread_id, after=0, limit=300):
+    return run(f"SELECT id, from_role, body, created_at FROM support_messages "
+               f"WHERE thread_id = {PH} AND id > {PH} ORDER BY id ASC LIMIT {int(limit)}",
+               (thread_id, after), fetch="all") or []
+
+
+def support_set_name(thread_id, name):
+    if name:
+        run(f"UPDATE support_threads SET name = {PH} WHERE id = {PH}", (name, thread_id))
+
+
+def support_mark_seen(thread_id, role):
+    """role='visitor' marks owner messages seen; role='owner' marks visitor messages seen."""
+    if role == "visitor":
+        run(f"UPDATE support_messages SET seen_visitor = 1 WHERE thread_id = {PH} "
+            f"AND from_role = 'owner' AND seen_visitor = 0", (thread_id,))
+    else:
+        run(f"UPDATE support_messages SET seen_owner = 1 WHERE thread_id = {PH} "
+            f"AND from_role = 'visitor' AND seen_owner = 0", (thread_id,))
+
+
+def support_threads(limit=100):
+    return run(
+        "SELECT t.id, t.name, t.user_id, t.created_at, t.updated_at, t.last_from, "
+        "       u.username, "
+        "       (SELECT body FROM support_messages m WHERE m.thread_id = t.id "
+        "        ORDER BY m.id DESC LIMIT 1) AS last_body, "
+        "       (SELECT COUNT(*) FROM support_messages m WHERE m.thread_id = t.id "
+        "        AND m.from_role = 'visitor' AND m.seen_owner = 0) AS unread "
+        "FROM support_threads t LEFT JOIN users u ON u.id = t.user_id "
+        f"ORDER BY t.updated_at DESC LIMIT {int(limit)}", fetch="all") or []
+
+
+def support_unread_total():
+    row = run("SELECT COUNT(*) AS n FROM support_messages WHERE from_role = 'visitor' "
+              "AND seen_owner = 0", fetch="one")
+    return int(row["n"]) if row else 0

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>{{ app_name }} — الدعم الفني</title>
+<style>
+  :root{--bg:#000;--txt:#fff;--muted:#8b8b8b;--dim:#6f6f6f;--line:#171717;--accent:#c9f24d}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);min-height:100vh;
+       font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+       font-size:15px;line-height:1.7;padding:22px 16px 40px;display:flex;flex-direction:column;align-items:center}
+  .wrap{width:100%;max-width:680px}
+  header{display:flex;align-items:center;gap:10px;margin:0 0 18px}
+  .logo{width:30px;height:30px;border-radius:8px}
+  h1{font-size:19px;margin:0;font-weight:800}
+  .sub{color:var(--muted);font-size:12px;margin:2px 0 0}
+  .top{display:flex;gap:14px;margin:0 0 18px;font-size:12.5px}
+  .top a{color:#9a9a9a;text-decoration:none;font-weight:600}
+  .top a.on{color:var(--accent)}
+  .thread{display:flex;gap:10px;align-items:flex-start;border-top:1px solid var(--line);
+          padding:14px 0;text-decoration:none;color:inherit}
+  .thread:last-of-type{border-bottom:1px solid var(--line)}
+  .who{font-weight:800;font-size:14px;color:#fff}
+  .meta{color:var(--dim);font-size:11.5px}
+  .last{color:#9a9a9a;font-size:13px;margin-top:2px}
+  .pill{background:var(--accent);color:#0a0a0a;font-size:11px;font-weight:800;
+        border-radius:10px;padding:1px 8px;margin-inline-start:auto;flex:0 0 auto}
+  .msgs{border-top:1px solid var(--line);padding:14px 0}
+  .msg{margin:0 0 12px;max-width:88%}
+  .msg .b{padding:10px 12px;border-radius:10px;font-size:14px;white-space:pre-wrap;word-break:break-word}
+  .msg.v .b{background:#141414;color:#e6e6e6;border:1px solid #1d1d1d}
+  .msg.o .b{background:var(--accent);color:#0a0a0a;margin-inline-start:auto}
+  .msg.o{margin-inline-start:auto}
+  .msg .t{color:#5c5c5c;font-size:10.5px;margin-top:3px}
+  textarea{width:100%;min-height:90px;background:#0b0b0b;border:1px solid #222;border-radius:8px;
+           color:#eee;padding:12px;font-size:14px;font-family:inherit;resize:vertical;outline:none}
+  textarea:focus{border-color:#333}
+  button{width:100%;margin-top:12px;padding:15px;border:none;border-radius:6px;
+         background:var(--accent);color:#0a0a0a;font-size:15px;font-weight:800;font-family:inherit;cursor:pointer}
+  .empty{color:var(--dim);font-size:13.5px;padding:20px 0}
+  .back{color:#9a9a9a;text-decoration:none;font-size:12.5px;font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/static/icon-192.png" alt="{{ app_name }}">
+    <div>
+      <h1>الدعم الفني</h1>
+      <p class="sub">محادثات الزوار والمستخدمين</p>
+    </div>
+  </header>
+  <div class="top">
+    <a href="/admin">لوحة المالك</a>
+    <a href="/admin/support" class="on">محادثات الدعم</a>
+  </div>
+
+  {% if mode == 'list' %}
+    {% if threads %}
+      {% for t in threads %}
+      <a class="thread" href="/admin/support/{{ t.id }}">
+        <div style="flex:1;min-width:0">
+          <div class="who">{{ t.who }}{% if t.user_id %} <span class="meta">(حساب)</span>{% else %} <span class="meta">(زائر)</span>{% endif %}</div>
+          <div class="meta">{{ t.when }} · {{ 'آخر رسالة من المالك' if t.last_from == 'owner' else 'آخر رسالة من الزائر' }}</div>
+          <div class="last">{{ t.last_body or '—' }}</div>
+        </div>
+        {% if t.unread %}<span class="pill">{{ t.unread }}</span>{% endif %}
+      </a>
+      {% endfor %}
+    {% else %}
+      <p class="empty">مفيش محادثات دعم لحد دلوقتي.</p>
+    {% endif %}
+  {% else %}
+    <div class="meta" style="margin-bottom:6px">
+      <a class="back" href="/admin/support">→ كل المحادثات</a>
+    </div>
+    <div class="who" style="margin-top:10px">{{ thread.name or 'زائر' }}{% if thread.user_id %} <span class="meta">(حساب رقم {{ thread.user_id }})</span>{% else %} <span class="meta">(زائر)</span>{% endif %}</div>
+    <div class="msgs">
+      {% for m in messages %}
+      <div class="msg {{ 'v' if m.from_role == 'visitor' else 'o' }}">
+        <div class="b">{{ m.body }}</div>
+        <div class="t">{{ 'الزائر' if m.from_role == 'visitor' else 'أنت' }} · {{ m.created_at[:16].replace('T',' ') }}</div>
+      </div>
+      {% endfor %}
+      {% if not messages %}<p class="empty">مفيش رسايل في المحادثة دي.</p>{% endif %}
+    </div>
+    <form method="post" action="/admin/support/{{ thread.id }}/reply">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <textarea name="body" placeholder="اكتب ردك هنا…" required></textarea>
+      <button type="submit">إرسال الرد</button>
+    </form>
+  {% endif %}
+</div>
+</body>
+</html>

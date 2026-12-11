@@ -181,6 +181,8 @@
     {{ app_name }} — أنت المسؤول عن المحتوى اللي بتحمّله، والتزم بحقوق النشر وشروط كل موقع.
     <div style="margin-top:12px;display:flex;gap:16px;justify-content:center;font-size:12px">
       <a href="/app" style="color:#9a9a9a;text-decoration:none;font-weight:600">تحميل التطبيق للأندرويد</a>
+      <a href="/updates" style="color:#9a9a9a;text-decoration:none;font-weight:600">التحديثات</a>
+      <a href="/support" style="color:#9a9a9a;text-decoration:none;font-weight:600">الدعم الفني</a>
       <a href="/privacy" style="color:#9a9a9a;text-decoration:none;font-weight:600">سياسة الخصوصية</a>
     </div>
   </footer>
@@ -429,5 +431,7 @@ if ("serviceWorker" in navigator) {
   });
 }
 </script>
+<script>window.SUPPORT_EMAIL = "{{ SUPPORT_EMAIL }}";</script>
+<script src="/static/support.js" defer></script>
 </body>
 </html>

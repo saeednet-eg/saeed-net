@@ -421,7 +421,8 @@ def index():
     if not user:
         return redirect("/login")
     token = csrf_token()
-    html = render_template("index.html", app_name=APP_NAME, username=user["username"], csrf=token)
+    html = render_template("index.html", app_name=APP_NAME, username=user["username"], csrf=token,
+                           SUPPORT_EMAIL=SUPPORT_EMAIL)
     resp = make_response(html)
     resp.set_cookie(CSRF_COOKIE, token, max_age=60 * 60 * 6,
                     httponly=True, secure=True, samesite="Lax", path="/")
@@ -700,6 +701,176 @@ def pdfzip_download():
                                as_attachment=True, download_name=PDFZIP_NAME)
 
 
+SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "egypttelcome@gmail.com").strip()
+# Fill this in (digits only, country code, e.g. "201287083997") when WhatsApp support goes live.
+SUPPORT_WHATSAPP = os.environ.get("SUPPORT_WHATSAPP", "").strip()
+
+
+@app.get("/updates")
+def updates_page():
+    return render_template("updates.html", app_name=APP_NAME)
+
+
+@app.get("/support")
+def support_page():
+    return render_template("support.html", app_name=APP_NAME,
+                           email=SUPPORT_EMAIL, whatsapp=SUPPORT_WHATSAPP or None)
+
+
+# --------------------------------------------------------------------------- #
+# support chat
+# --------------------------------------------------------------------------- #
+SUPPORT_COOKIE = "sn_support"
+SUPPORT_MAX_LEN = 2000
+_SUPPORT_HITS = {}
+
+
+def _support_ip():
+    fwd = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    return fwd or (request.remote_addr or "?")
+
+
+def support_rate_ok(key, limit, window):
+    import time as _time
+    ts = _time.time()
+    hits = [t for t in _SUPPORT_HITS.get(key, []) if ts - t < window]
+    if len(hits) >= limit:
+        _SUPPORT_HITS[key] = hits
+        return False
+    hits.append(ts)
+    _SUPPORT_HITS[key] = hits
+    if len(_SUPPORT_HITS) > 5000:  # keep the dict from growing forever
+        _SUPPORT_HITS.clear()
+        _SUPPORT_HITS[key] = hits
+    return True
+
+
+def support_thread_for_visitor(create=False, name=""):
+    """Return (thread, cookie_token_to_set). Owner-visible thread per account,
+    cookie-token thread for guests."""
+    user = current_user()
+    if user:
+        th = store.support_thread_for_user(user["id"])
+        if th:
+            return th, None
+        if not create:
+            return None, None
+        token = secrets.token_urlsafe(24)
+        return store.support_create_thread(token, user["id"], name or user["username"]), None
+    token = (request.cookies.get(SUPPORT_COOKIE) or "").strip()
+    if token:
+        th = store.support_thread_by_token(token)
+        if th:
+            return th, None
+    if not create:
+        return None, None
+    token = secrets.token_urlsafe(24)
+    return store.support_create_thread(token, None, name or "زائر"), token
+
+
+def support_payload(thread, after=0):
+    msgs = store.support_messages(thread["id"], after=after) if thread else []
+    out = [{"id": int(m["id"]), "from": m["from_role"], "body": m["body"],
+            "at": str(m["created_at"])[:16].replace("T", " ")} for m in msgs]
+    return {"ok": True,
+            "messages": out,
+            "name": (thread or {}).get("name") or "",
+            "logged_in": bool(g.get("user"))}
+
+
+def _support_json(payload, status=200, cookie=None):
+    resp = jsonify(payload)
+    resp.status_code = status
+    if cookie:
+        resp.set_cookie(SUPPORT_COOKIE, cookie, max_age=60 * 60 * 24 * 180,
+                        httponly=True, secure=True, samesite="Lax", path="/")
+    return resp
+
+
+@app.get("/api/support/thread")
+def api_support_thread():
+    try:
+        after = int(request.args.get("after") or 0)
+    except ValueError:
+        after = 0
+    thread, _ = support_thread_for_visitor()
+    payload = support_payload(thread, after=after)
+    if thread:
+        store.support_mark_seen(thread["id"], "visitor")
+    return _support_json(payload)
+
+
+@app.post("/api/support/send")
+def api_support_send():
+    data = request.get_json(silent=True) or {}
+    body = (data.get("body") or "").strip()
+    name = (data.get("name") or "").strip()[:40]
+    if not body:
+        return _support_json({"ok": False, "error": "اكتب رسالتك الأول."}, 400)
+    body = body[:SUPPORT_MAX_LEN]
+    ip = _support_ip()
+    if not support_rate_ok("m:" + ip, 5, 60) or not support_rate_ok("h:" + ip, 40, 3600):
+        return _support_json({"ok": False,
+                              "error": "استنى شوية قبل ما تبعت رسايل تانية."}, 429)
+    try:
+        thread, cookie = support_thread_for_visitor(create=True, name=name)
+        if not thread:
+            return _support_json({"ok": False, "error": "حصلت مشكلة، جرّب تاني."}, 500)
+        if name:
+            store.support_set_name(thread["id"], name)
+        store.support_add_message(thread["id"], "visitor", body)
+        payload = support_payload(thread)
+        payload["sent"] = True
+        return _support_json(payload, cookie=cookie)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("support send failed: %s", exc)
+        return _support_json({"ok": False, "error": "حصلت مشكلة، جرّب تاني."}, 500)
+
+
+@app.get("/admin/support")
+@admin_required
+def admin_support():
+    threads = []
+    try:
+        threads = store.support_threads()
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("support list failed: %s", exc)
+    for t in threads:
+        t["when"] = str(t.get("updated_at") or "")[:16].replace("T", " ")
+        t["who"] = t.get("username") or t.get("name") or "زائر"
+        t["unread"] = int(t.get("unread") or 0)
+        t["last_body"] = (t.get("last_body") or "")[:90]
+        t["last_from"] = t.get("last_from") or ""
+    t = csrf_token()
+    return csrf_page(render_template("admin_support.html", app_name=APP_NAME, mode="list",
+                                     threads=threads, csrf=t, me=g.user), t)
+
+
+@app.get("/admin/support/<int:tid>")
+@admin_required
+def admin_support_thread(tid):
+    thread = store.support_thread_by_id(tid)
+    if not thread:
+        return redirect("/admin/support")
+    msgs = store.support_messages(tid)
+    store.support_mark_seen(tid, "owner")
+    t = csrf_token()
+    return csrf_page(render_template("admin_support.html", app_name=APP_NAME, mode="thread",
+                                     thread=thread, messages=msgs, csrf=t, me=g.user), t)
+
+
+@app.post("/admin/support/<int:tid>/reply")
+@admin_required
+def admin_support_reply(tid):
+    if not csrf_ok():
+        return redirect("/admin/support")
+    body = (request.form.get("body") or "").strip()
+    thread = store.support_thread_by_id(tid)
+    if thread and body:
+        store.support_add_message(tid, "owner", body[:SUPPORT_MAX_LEN])
+    return redirect("/admin/support/%d" % tid)
+
+
 @app.get("/privacy")
 def privacy_page():
     return render_template("privacy.html", app_name=APP_NAME)
@@ -877,6 +1048,8 @@ def admin_settings():
 def guard_api():
     if not request.path.startswith("/api/"):
         return None
+    if request.path.startswith("/api/support/"):
+        return None  # support chat is open to guests too
     if not current_user():
         return jsonify({"ok": False, "error": "لازم تعمل حساب أو تدخل الأول عشان تحمّل."}), 401
     return None
