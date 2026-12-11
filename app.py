@@ -6,9 +6,12 @@ Saeed net - simple self-hosted video / audio downloader.
 Paste a link, pick a quality, get the file. Built on yt-dlp + ffmpeg.
 """
 
+import hashlib
+import hmac
 import ipaddress
 import os
 import re
+import secrets
 import shlex
 import shutil
 import socket
@@ -19,7 +22,10 @@ import time
 import uuid
 from pathlib import Path
 
-from flask import Flask, jsonify, render_template, request, send_file, send_from_directory
+from flask import (Flask, g, jsonify, make_response, redirect, render_template,
+                   request, send_file, send_from_directory)
+
+import store
 
 APP_NAME = os.environ.get("SITE_NAME", "Saeed net")
 
@@ -37,6 +43,26 @@ INFO_TIMEOUT = int(os.environ.get("INFO_TIMEOUT", "60"))
 
 app = Flask(__name__)
 app.config["JSON_AS_ASCII"] = False
+
+SESSION_COOKIE = "sn_session"
+CSRF_COOKIE = "sn_csrf"
+
+DB_READY = {"ok": False}
+
+
+def ensure_db():
+    """Create the tables on first use; a cold Postgres can be slow to answer."""
+    if DB_READY["ok"]:
+        return True
+    try:
+        store.init()
+        DB_READY["ok"] = True
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("database not ready: %s", exc)
+    return DB_READY["ok"]
+
+
+ensure_db()
 
 JOBS = {}
 JOBS_LOCK = threading.Lock()
@@ -365,6 +391,12 @@ def run_job(job_id):
             job["size"] = out.stat().st_size
             job["percent"] = 100
             job["status"] = "done"
+            if job.get("user_id"):
+                try:
+                    store.add_history(job["user_id"], job["url"], job.get("title") or "",
+                                      job.get("quality") or "0", job["size"])
+                except Exception as exc:  # noqa: BLE001
+                    app.logger.warning("history not saved: %s", exc)
         except FileNotFoundError:
             job["status"] = "error"
             job["error"] = "مش لاقي yt-dlp على السيرفر. راجع التثبيت."
@@ -379,7 +411,154 @@ def run_job(job_id):
 # --------------------------------------------------------------------------- #
 @app.get("/")
 def index():
-    return render_template("index.html", app_name=APP_NAME)
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    token = csrf_token()
+    html = render_template("index.html", app_name=APP_NAME, email=user["email"], csrf=token)
+    resp = make_response(html)
+    resp.set_cookie(CSRF_COOKIE, token, max_age=60 * 60 * 6,
+                    httponly=True, secure=True, samesite="Lax", path="/")
+    return resp
+
+
+# --------------------------------------------------------------------------- #
+# accounts
+# --------------------------------------------------------------------------- #
+def current_user():
+    ensure_db()
+    token = request.cookies.get(SESSION_COOKIE)
+    user = store.user_for_token(token) if token else None
+    g.user = user
+    g.session_token = token if user else None
+    return user
+
+
+def csrf_token():
+    token = request.cookies.get(CSRF_COOKIE)
+    if not token:
+        token = secrets.token_urlsafe(24)
+    return token
+
+
+def csrf_ok():
+    sent = (request.form.get("csrf") or "").strip()
+    cookie = (request.cookies.get(CSRF_COOKIE) or "").strip()
+    return bool(sent and cookie and hmac.compare_digest(sent, cookie))
+
+
+def set_session_cookie(resp, token):
+    resp.set_cookie(SESSION_COOKIE, token, max_age=60 * 60 * 24 * 30,
+                    httponly=True, secure=True, samesite="Lax", path="/")
+    return resp
+
+
+def auth_page(mode, error="", email="", status=200):
+    token = csrf_token()
+    html = render_template("auth.html", app_name=APP_NAME, mode=mode,
+                           error=error, email=email, csrf=token)
+    resp = make_response(html, status)
+    resp.set_cookie(CSRF_COOKIE, token, max_age=60 * 60 * 6,
+                    httponly=True, secure=True, samesite="Lax", path="/")
+    return resp
+
+
+@app.get("/login")
+def login_page():
+    if current_user():
+        return redirect("/")
+    return auth_page("login")
+
+
+@app.post("/login")
+def login_post():
+    if not csrf_ok():
+        return auth_page("login", "الصفحة قديمة، جرّب تاني.", status=400)
+    email = (request.form.get("email") or "").strip()
+    password = request.form.get("password") or ""
+    user = store.find_user(email) if ensure_db() else None
+    if not user or not store.check_password(password, user["pw"]):
+        return auth_page("login", "الإيميل أو كلمة السر غلط.", email, status=401)
+    token = store.create_session(user["id"])
+    return set_session_cookie(make_response(redirect("/")), token)
+
+
+@app.get("/signup")
+def signup_page():
+    if current_user():
+        return redirect("/")
+    return auth_page("signup")
+
+
+@app.post("/signup")
+def signup_post():
+    if not csrf_ok():
+        return auth_page("signup", "الصفحة قديمة، جرّب تاني.", status=400)
+    email = (request.form.get("email") or "").strip().lower()
+    password = request.form.get("password") or ""
+    password2 = request.form.get("password2") or ""
+    if "@" not in email or "." not in email.split("@")[-1] or len(email) > 190:
+        return auth_page("signup", "اكتب إيميل صح.", email, status=400)
+    if len(password) < 8:
+        return auth_page("signup", "كلمة السر لازم 8 حروف أو أرقام على الأقل.", email, status=400)
+    if password != password2:
+        return auth_page("signup", "كلمتين السر مش زي بعض.", email, status=400)
+    if not ensure_db():
+        return auth_page("signup", "قاعدة البيانات مش متاحة دلوقتي. جرّب بعد شوية.", email, status=503)
+    try:
+        user = store.create_user(email, password)
+    except store.EmailTaken:
+        return auth_page("signup", "الإيميل ده عليه حساب بالفعل. ادخل بدل ما تعمل حساب جديد.", email, status=409)
+    token = store.create_session(user["id"])
+    return set_session_cookie(make_response(redirect("/")), token)
+
+
+@app.post("/logout")
+def logout():
+    if not csrf_ok():
+        return redirect("/")
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        try:
+            store.delete_session(token)
+        except Exception:  # noqa: BLE001
+            pass
+    resp = make_response(redirect("/login"))
+    resp.delete_cookie(SESSION_COOKIE, path="/")
+    return resp
+
+
+@app.get("/account")
+def account():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    rows = []
+    try:
+        rows = store.history_for(user["id"])
+    except Exception:  # noqa: BLE001
+        rows = []
+    for row in rows:
+        size = int(row.get("size") or 0)
+        row["size_h"] = human_size(size) if size else "—"
+        stamp = str(row.get("created_at") or "")
+        row["when"] = stamp[:10]
+    token = csrf_token()
+    html = render_template("account.html", app_name=APP_NAME, email=user["email"],
+                           history=rows, csrf=token)
+    resp = make_response(html)
+    resp.set_cookie(CSRF_COOKIE, token, max_age=60 * 60 * 6,
+                    httponly=True, secure=True, samesite="Lax", path="/")
+    return resp
+
+
+@app.before_request
+def guard_api():
+    if not request.path.startswith("/api/"):
+        return None
+    if not current_user():
+        return jsonify({"ok": False, "error": "لازم تعمل حساب أو تدخل الأول عشان تحمّل."}), 401
+    return None
 
 
 @app.get("/manifest.webmanifest")
@@ -512,6 +691,7 @@ def api_download():
         "url": url,
         "quality": quality,
         "title": safe_name(data.get("title")),
+        "user_id": (getattr(g, "user", None) or {}).get("id"),
         "dir": str(job_dir),
         "status": "queued",
         "percent": 0,

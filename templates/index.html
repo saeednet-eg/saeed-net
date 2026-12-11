@@ -71,6 +71,9 @@
   .btn[disabled]{filter:grayscale(.5) brightness(.7); cursor:default}
   .btn.ghost{background:var(--card2); color:var(--txt); border:1px solid var(--line); font-weight:700}
   .hidden{display:none !important}
+  .navlink{display:inline-block;padding:8px 12px;border-radius:11px;border:1px solid var(--line);
+           background:var(--card2);color:var(--txt);font-size:13px;font-weight:700;font-family:inherit;
+           text-decoration:none;cursor:pointer;white-space:nowrap}
 
   /* video info */
   .media{display:flex; gap:12px; align-items:flex-start}
@@ -120,10 +123,15 @@
 <div class="wrap">
   <header>
     <div class="logo">S</div>
-    <div>
+    <div style="flex:1">
       <h1>{{ app_name }}</h1>
       <p class="sub">حمّل فيديو أو صوت من أي موقع بجودة تختارها</p>
     </div>
+    <a class="navlink" href="/account">حسابي</a>
+    <form method="post" action="/logout" style="margin:0">
+      <input type="hidden" name="csrf" value="{{ csrf or '' }}">
+      <button class="navlink" type="submit">خروج</button>
+    </form>
   </header>
 
   <button class="btn ghost hidden" id="installBtn" style="margin:0 0 14px">ثبّت التطبيق على الموبايل</button>
