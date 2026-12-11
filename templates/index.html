@@ -466,6 +466,22 @@ window.addEventListener("appinstalled", () => {
   installBtn.classList.add("hidden");
 });
 
+/* ---- came in from the Android share sheet ---- */
+(function shareBootstrap() {
+  let params;
+  try { params = new URLSearchParams(location.search); } catch (e) { return; }
+  const shared = params.get("u");
+  const failed = params.get("shareerr");
+  if (!shared && !failed) return;
+  try { history.replaceState({}, "", "/"); } catch (e) {}
+  if (shared) {
+    urlEl.value = shared;
+    getInfo();
+  } else {
+    showErr("ملقيتش لينك في اللي شاركته. الصق اللينك في الخانة وجرّب تاني.");
+  }
+})();
+
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => {});

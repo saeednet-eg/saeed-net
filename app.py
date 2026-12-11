@@ -24,6 +24,8 @@ import uuid
 from functools import wraps
 from pathlib import Path
 
+from urllib.parse import quote, urlencode
+
 from flask import (Flask, g, jsonify, make_response, redirect, render_template,
                    request, send_file, send_from_directory)
 
@@ -427,6 +429,37 @@ def index():
 
 
 # --------------------------------------------------------------------------- #
+# share target (Android share sheet)
+# --------------------------------------------------------------------------- #
+LINK_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
+
+
+def first_link(*values):
+    """First http(s) link inside anything the share sheet hands us."""
+    for value in values:
+        if not value:
+            continue
+        match = LINK_RE.search(str(value))
+        if match:
+            return match.group(0).rstrip(".,;:!?)]}\u00bb\u060c\u061f")
+    return ""
+
+
+@app.get("/share")
+def share_target():
+    link = first_link(request.args.get("url"), request.args.get("text"),
+                      request.args.get("title"))
+    if not current_user():
+        back = "/share?" + urlencode({"url": request.args.get("url", ""),
+                                      "text": request.args.get("text", ""),
+                                      "title": request.args.get("title", "")})
+        return redirect("/login?next=" + quote(back, safe=""))
+    if link:
+        return redirect("/?u=" + quote(link, safe=""))
+    return redirect("/?shareerr=1")
+
+
+# --------------------------------------------------------------------------- #
 # accounts
 # --------------------------------------------------------------------------- #
 def current_user():
@@ -494,10 +527,18 @@ def valid_username(name):
     return bool(USERNAME_RE.match((name or "").strip()))
 
 
-def auth_page(mode, error="", username="", status=200):
+def safe_next(value):
+    value = (value or "").strip()
+    if value.startswith("/") and not value.startswith("//") and "\\" not in value:
+        return value
+    return ""
+
+
+def auth_page(mode, error="", username="", status=200, next_url=""):
     token = csrf_token()
     html = render_template("auth.html", app_name=APP_NAME, mode=mode,
-                           error=error, username=username, csrf=token)
+                           error=error, username=username, csrf=token,
+                           next=next_url or "")
     resp = make_response(html, status)
     resp.set_cookie(CSRF_COOKIE, token, max_age=60 * 60 * 6,
                     httponly=True, secure=True, samesite="Lax", path="/")
@@ -506,9 +547,10 @@ def auth_page(mode, error="", username="", status=200):
 
 @app.get("/login")
 def login_page():
+    nxt = safe_next(request.args.get("next"))
     if current_user():
-        return redirect("/")
-    return auth_page("login")
+        return redirect(nxt or "/")
+    return auth_page("login", next_url=nxt)
 
 
 @app.post("/login")
@@ -523,7 +565,8 @@ def login_post():
     if int(user.get("disabled") or 0):
         return auth_page("login", "الحساب ده متوقف. كلّم صاحب الموقع.", username, status=403)
     token = store.create_session(user["id"])
-    return set_session_cookie(make_response(redirect("/")), token)
+    dest = safe_next(request.form.get("next")) or "/"
+    return set_session_cookie(make_response(redirect(dest)), token)
 
 
 @app.get("/signup")
