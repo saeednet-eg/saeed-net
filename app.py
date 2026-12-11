@@ -600,21 +600,48 @@ def account():
 # --------------------------------------------------------------------------- #
 # owner setup (single-use invitation link)
 # --------------------------------------------------------------------------- #
+def _owner_candidates():
+    """Every configured owner-setup token: (source, token, expiry)."""
+    out = []
+    if OWNER_SETUP_TOKEN:
+        out.append(("env", OWNER_SETUP_TOKEN, OWNER_SETUP_EXPIRES))
+    try:
+        db_token = store.get_setting("owner_token", "")
+        if db_token:
+            out.append(("db", db_token, store.get_setting("owner_token_exp", "")))
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _expired(stamp):
+    if not stamp:
+        return False
+    try:
+        exp = datetime.datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=datetime.timezone.utc)
+    return datetime.datetime.now(datetime.timezone.utc) > exp
+
+
 def _owner_setup_state(token):
     """Return (ok, message). Checks the token, its expiry and single use."""
-    if not OWNER_SETUP_TOKEN or not token:
+    if not token:
         return False, "مفيش رابط إعداد متفعّل على الموقع."
-    if not hmac.compare_digest(token, OWNER_SETUP_TOKEN):
+    candidates = _owner_candidates()
+    if not candidates:
+        return False, "مفيش رابط إعداد متفعّل على الموقع."
+    match = None
+    for src, value, exp in candidates:
+        if value and hmac.compare_digest(token, value):
+            match = (src, value, exp)
+            break
+    if match is None:
         return False, "الرابط غلط."
-    if OWNER_SETUP_EXPIRES:
-        try:
-            exp = datetime.datetime.fromisoformat(OWNER_SETUP_EXPIRES.replace("Z", "+00:00"))
-            if exp.tzinfo is None:
-                exp = exp.replace(tzinfo=datetime.timezone.utc)
-            if datetime.datetime.now(datetime.timezone.utc) > exp:
-                return False, "الرابط ده انتهت صلاحيته."
-        except ValueError:
-            pass
+    if _expired(match[2]):
+        return False, "الرابط ده انتهت صلاحيته."
     try:
         if store.get_setting("owner_setup_done", "") == "1":
             return False, "إعداد المالك خلص خلاص، الرابط ده مستعمل."
@@ -664,6 +691,7 @@ def owner_setup_post(token):
     store.set_admin(user["id"], 1)
     try:
         store.set_setting("owner_setup_done", "1")
+        store.set_setting("owner_token", "")
     except Exception:  # noqa: BLE001
         app.logger.warning("could not mark owner setup done")
     token_ = store.create_session(user["id"])
