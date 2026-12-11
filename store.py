@@ -85,6 +85,12 @@ def init():
     run(f"CREATE TABLE IF NOT EXISTS history ("
         f"id {idcol}, user_id INTEGER NOT NULL, url TEXT, title TEXT, "
         f"quality TEXT, size INTEGER, created_at TEXT NOT NULL)")
+    run("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+    for col in ("is_admin", "disabled"):
+        try:
+            run(f"ALTER TABLE users ADD COLUMN {col} INTEGER DEFAULT 0")
+        except Exception:  # noqa: BLE001 - the column is already there
+            pass
 
 
 # --------------------------------------------------------------------------- #
@@ -128,7 +134,8 @@ def create_user(username, password):
 
 
 def find_user(username):
-    return run("SELECT id, username, pw FROM users WHERE username = %s",
+    return run("SELECT id, username, pw, COALESCE(is_admin,0) AS is_admin, "
+               "COALESCE(disabled,0) AS disabled FROM users WHERE username = %s",
                ((username or "").strip().lower(),), fetch="one")
 
 
@@ -165,3 +172,78 @@ def add_history(user_id, url, title, quality, size):
 def history_for(user_id, limit=50):
     return run("SELECT url, title, quality, size, created_at FROM history "
                "WHERE user_id = %s ORDER BY id DESC LIMIT %s", (user_id, limit), fetch="all")
+
+
+# --------------------------------------------------------------------------- #
+# settings
+# --------------------------------------------------------------------------- #
+def get_setting(key, default=""):
+    row = run("SELECT value FROM settings WHERE key = %s", (key,), fetch="one")
+    return row["value"] if row else default
+
+
+def set_setting(key, value):
+    existing = run("SELECT key FROM settings WHERE key = %s", (key,), fetch="one")
+    if existing:
+        run("UPDATE settings SET value = %s WHERE key = %s", (str(value), key))
+    else:
+        run("INSERT INTO settings (key, value) VALUES (%s, %s)", (key, str(value)))
+
+
+# --------------------------------------------------------------------------- #
+# admin
+# --------------------------------------------------------------------------- #
+def set_admin(user_id, flag=1):
+    run("UPDATE users SET is_admin = %s WHERE id = %s", (int(flag), user_id))
+
+
+def user_by_id(user_id):
+    return run("SELECT id, username, pw, is_admin, disabled, created_at FROM users "
+               "WHERE id = %s", (user_id,), fetch="one")
+
+
+def list_users(search="", limit=200):
+    base = ("SELECT u.id, u.username, u.is_admin, u.disabled, u.created_at, "
+            "COUNT(h.id) AS downloads, MAX(h.created_at) AS last_download "
+            "FROM users u LEFT JOIN history h ON h.user_id = u.id ")
+    if search:
+        sql = base + "WHERE u.username LIKE %s GROUP BY u.id, u.username, u.is_admin, u.disabled, u.created_at ORDER BY u.id DESC LIMIT %s"
+        return run(sql, ("%" + search.lower() + "%", limit), fetch="all")
+    sql = base + "GROUP BY u.id, u.username, u.is_admin, u.disabled, u.created_at ORDER BY u.id DESC LIMIT %s"
+    return run(sql, (limit,), fetch="all")
+
+
+def set_disabled(user_id, flag):
+    run("UPDATE users SET disabled = %s WHERE id = %s", (int(flag), user_id))
+
+
+def delete_user(user_id):
+    run("DELETE FROM sessions WHERE user_id = %s", (user_id,))
+    run("DELETE FROM history WHERE user_id = %s", (user_id,))
+    run("DELETE FROM users WHERE id = %s", (user_id,))
+
+
+def stats():
+    out = {}
+    row = run("SELECT COUNT(*) AS n FROM users", fetch="one")
+    out["users"] = int(row["n"]) if row else 0
+    row = run("SELECT COUNT(*) AS n FROM history", fetch="one")
+    out["downloads_total"] = int(row["n"]) if row else 0
+    today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    row = run("SELECT COUNT(*) AS n FROM history WHERE created_at LIKE %s",
+              (today + "%",), fetch="one")
+    out["downloads_today"] = int(row["n"]) if row else 0
+    week_ago = (datetime.datetime.now(datetime.timezone.utc).date()
+                - datetime.timedelta(days=7)).isoformat()
+    row = run("SELECT COUNT(*) AS n FROM history WHERE created_at >= %s",
+              (week_ago,), fetch="one")
+    out["downloads_week"] = int(row["n"]) if row else 0
+    rows = run("SELECT url FROM history ORDER BY id DESC LIMIT 500", fetch="all") or []
+    counts = {}
+    for r in rows:
+        host = (r.get("url") or "").split("//")[-1].split("/")[0].lower()
+        host = host.replace("www.", "")
+        key = host.split(".")[-2] if host.count(".") >= 1 else host
+        counts[key or "?"] = counts.get(key or "?", 0) + 1
+    out["top"] = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)[:5]
+    return out

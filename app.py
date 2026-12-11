@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 import uuid
+from functools import wraps
 from pathlib import Path
 
 from flask import (Flask, g, jsonify, make_response, redirect, render_template,
@@ -45,6 +46,7 @@ app = Flask(__name__)
 app.config["JSON_AS_ASCII"] = False
 
 SESSION_COOKIE = "sn_session"
+ADMIN_USERNAME = (os.environ.get("ADMIN_USERNAME") or "").strip().lower()
 CSRF_COOKIE = "sn_csrf"
 
 DB_READY = {"ok": False}
@@ -429,9 +431,32 @@ def current_user():
     ensure_db()
     token = request.cookies.get(SESSION_COOKIE)
     user = store.user_for_token(token) if token else None
+    if user:
+        full = store.user_by_id(user["id"]) or {}
+        user = {"id": user["id"], "username": user["username"],
+                "is_admin": int(full.get("is_admin") or 0),
+                "disabled": int(full.get("disabled") or 0)}
+        if user["disabled"]:
+            try:
+                store.delete_session(token)
+            except Exception:  # noqa: BLE001
+                pass
+            user = None
     g.user = user
     g.session_token = token if user else None
     return user
+
+
+def admin_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        user = current_user()
+        if not user:
+            return redirect("/login")
+        if not user.get("is_admin"):
+            return "الصفحة دي للمالك بس.", 403
+        return fn(*args, **kwargs)
+    return wrapper
 
 
 def csrf_token():
@@ -486,6 +511,8 @@ def login_post():
     user = store.find_user(username) if ensure_db() else None
     if not user or not store.check_password(password, user["pw"]):
         return auth_page("login", "الاسم أو الباسورد غلط.", username, status=401)
+    if int(user.get("disabled") or 0):
+        return auth_page("login", "الحساب ده متوقف. كلّم صاحب الموقع.", username, status=403)
     token = store.create_session(user["id"])
     return set_session_cookie(make_response(redirect("/")), token)
 
@@ -512,10 +539,14 @@ def signup_post():
         return auth_page("signup", "كلمتين الباسورد مش زي بعض.", username, status=400)
     if not ensure_db():
         return auth_page("signup", "الموقع مش قادر يوصل لقاعدة البيانات دلوقتي. جرّب بعد شوية.", username, status=503)
+    if store.get_setting("signups", "on") != "on":
+        return auth_page("signup", "التسجيل متوقف دلوقتي. جرّب بعدين.", username, status=403)
     try:
         user = store.create_user(username, password)
     except store.NameTaken:
         return auth_page("signup", "الاسم ده مستخدم بالفعل، جرّب اسم تاني.", username, status=409)
+    if ADMIN_USERNAME and user["username"].lower() == ADMIN_USERNAME:
+        store.set_admin(user["id"], 1)
     token = store.create_session(user["id"])
     return set_session_cookie(make_response(redirect("/")), token)
 
@@ -557,6 +588,72 @@ def account():
     resp.set_cookie(CSRF_COOKIE, token, max_age=60 * 60 * 6,
                     httponly=True, secure=True, samesite="Lax", path="/")
     return resp
+
+
+# --------------------------------------------------------------------------- #
+# admin
+# --------------------------------------------------------------------------- #
+@app.get("/admin")
+@admin_required
+def admin_home():
+    search = (request.args.get("q") or "").strip()
+    users = []
+    data = {"users": 0, "downloads_total": 0, "downloads_today": 0,
+            "downloads_week": 0, "top": []}
+    try:
+        users = store.list_users(search)
+        data = store.stats()
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("admin data failed: %s", exc)
+    for u in users:
+        stamp = str(u.get("created_at") or "")
+        u["when"] = stamp[:10]
+        u["last"] = str(u.get("last_download") or "")[:10] or "—"
+        u["downloads"] = int(u.get("downloads") or 0)
+        u["is_admin"] = int(u.get("is_admin") or 0)
+        u["disabled"] = int(u.get("disabled") or 0)
+    signups = store.get_setting("signups", "on")
+    maxq = store.get_setting("max_quality", "1080")
+    return render_template("admin.html", app_name=APP_NAME, users=users, stats=data,
+                           search=search, signups=signups, max_quality=maxq,
+                           csrf=csrf_token(), me=g.user)
+
+
+@app.post("/admin/user")
+@admin_required
+def admin_user_action():
+    if not csrf_ok():
+        return redirect("/admin")
+    action = request.form.get("action") or ""
+    try:
+        uid = int(request.form.get("user_id") or 0)
+    except ValueError:
+        return redirect("/admin")
+    target = store.user_by_id(uid)
+    if not target or target["id"] == g.user["id"]:
+        return redirect("/admin")
+    if action == "disable":
+        store.set_disabled(uid, 1)
+    elif action == "enable":
+        store.set_disabled(uid, 0)
+    elif action == "delete":
+        store.delete_user(uid)
+    elif action == "make_admin":
+        store.set_admin(uid, 1)
+    return redirect("/admin")
+
+
+@app.post("/admin/settings")
+@admin_required
+def admin_settings():
+    if not csrf_ok():
+        return redirect("/admin")
+    store.set_setting("signups", "on" if request.form.get("signups") == "on" else "off")
+    maxq = request.form.get("max_quality") or "1080"
+    if maxq not in ("1080", "720", "480", "360"):
+        maxq = "1080"
+    store.set_setting("max_quality", maxq)
+    return redirect("/admin")
 
 
 @app.before_request
@@ -642,8 +739,12 @@ def api_info():
         top_txt, top_approx = size_text_for(formats, top, best_audio_size, duration)
         qualities.append({"key": "0", "label": f"أفضل جودة ({top}p)",
                           "size": top_txt, "approx": top_approx})
+        try:
+            cap = int(store.get_setting("max_quality", "1080") or "1080")
+        except Exception:  # noqa: BLE001
+            cap = 1080
         for h in (1080, 720, 480, 360):
-            if top >= h:
+            if top >= h and h <= cap:
                 txt, approx = size_text_for(formats, h, best_audio_size, duration)
                 qualities.append({"key": str(h), "label": f"{h}p",
                                   "size": txt, "approx": approx})
