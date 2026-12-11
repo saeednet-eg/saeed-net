@@ -3,7 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f172a">
+<meta name="theme-color" content="#0b1220">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Saeed net">
+<meta name="description" content="حمّل فيديو أو صوت من أي موقع بجودة تختارها">
 <title>{{ app_name }}</title>
 <style>
   :root{
@@ -118,6 +126,8 @@
     </div>
   </header>
 
+  <button class="btn ghost hidden" id="installBtn" style="margin:0 0 14px">ثبّت التطبيق على الموبايل</button>
+
   <!-- step 1: link -->
   <div class="card">
     <label class="lbl" for="url">لينك الفيديو</label>
@@ -189,6 +199,7 @@ const ARABIC = {
   wait: "جاري التحميل…",
   merging: "بجمّع الملف…",
   net: "النت قطع أو السيرفر مش راد. جرّب تاني.",
+  offline: "إنت مش متصل بالنت دلوقتي. افتح النت وجرّب تاني — التطبيق محفوظ عندك ويفتح من غير نت.",
 };
 
 function showErr(msg, detail) {
@@ -272,7 +283,7 @@ async function getInfo() {
     infoCard.classList.remove("hidden");
     infoCard.scrollIntoView({ behavior: "smooth", block: "center" });
   } catch (e) {
-    showErr(ARABIC.net);
+    showErr(navigator.onLine === false ? ARABIC.offline : ARABIC.net);
   } finally {
     setBusy(fetchBtn, false);
   }
@@ -361,6 +372,34 @@ pasteBtn.onclick = async () => {
     urlEl.focus();
   }
 };
+
+/* ---- install as an app (PWA) ---- */
+const installBtn = $("installBtn");
+let installPrompt = null;
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  installBtn.classList.remove("hidden");
+});
+
+installBtn.onclick = async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  try { await installPrompt.userChoice; } catch (e) {}
+  installPrompt = null;
+  installBtn.classList.add("hidden");
+};
+
+window.addEventListener("appinstalled", () => {
+  installBtn.classList.add("hidden");
+});
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}
 </script>
 </body>
 </html>

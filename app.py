@@ -19,7 +19,7 @@ import time
 import uuid
 from pathlib import Path
 
-from flask import Flask, jsonify, render_template, request, send_file
+from flask import Flask, jsonify, render_template, request, send_file, send_from_directory
 
 APP_NAME = os.environ.get("SITE_NAME", "Saeed net")
 
@@ -380,6 +380,22 @@ def run_job(job_id):
 @app.get("/")
 def index():
     return render_template("index.html", app_name=APP_NAME)
+
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    resp = send_from_directory(app.static_folder, "manifest.webmanifest",
+                               mimetype="application/manifest+json")
+    resp.headers["Cache-Control"] = "public, max-age=3600"
+    return resp
+
+
+@app.get("/sw.js")
+def service_worker():
+    resp = send_from_directory(app.static_folder, "sw.js", mimetype="application/javascript")
+    resp.headers["Service-Worker-Allowed"] = "/"
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 @app.get("/healthz")
