@@ -188,32 +188,83 @@ WEATHER_CACHE = {"at": 0, "data": {}}
 WEATHER_TTL = 900  # 15 minutes
 
 
+WEATHER_UA = "nazzelha/1.6 (+https://saeed-net.onrender.com)"
+MET_SYMBOL_AR = [
+    ("thunder", "\u0631\u0639\u062f \u0648\u0628\u0631\u0642"),
+    ("snow", "\u062a\u0644\u062c"),
+    ("sleet", "\u0645\u0637\u0631 \u0648\u062a\u0644\u062c"),
+    ("heavyrain", "\u0645\u0637\u0631 \u063a\u0632\u064a\u0631"),
+    ("lightrain", "\u0645\u0637\u0631 \u062e\u0641\u064a\u0641"),
+    ("rain", "\u0645\u0637\u0631"),
+    ("drizzle", "\u0631\u0634"),
+    ("fog", "\u0634\u0628\u0648\u0631\u0629"),
+    ("partlycloudy", "\u063a\u064a\u0648\u0645 \u062e\u0641\u064a\u0641\u0629"),
+    ("fair", "\u063a\u064a\u0648\u0645 \u062e\u0641\u064a\u0641\u0629"),
+    ("cloudy", "\u063a\u0627\u064a\u0645"),
+    ("clear", "\u0635\u0627\u0641\u064a"),
+]
+
+
+def _get_json(url, timeout=8):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": WEATHER_UA, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", "replace") or "{}")
+
+
+def _weather_open_meteo():
+    url = ("https://api.open-meteo.com/v1/forecast?latitude=30.0444&longitude=31.2357"
+           "&current=temperature_2m,weather_code&timezone=Africa%2FCairo")
+    cur = (_get_json(url) or {}).get("current") or {}
+    temp = cur.get("temperature_2m")
+    if temp is None:
+        return None
+    return {"temp": temp, "code": cur.get("weather_code"), "label": None}
+
+
+def _weather_met_no():
+    url = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=30.0444&lon=31.2357"
+    data = _get_json(url, timeout=9) or {}
+    series = (((data.get("properties") or {}).get("timeseries")) or [])
+    if not series:
+        return None
+    first = series[0] or {}
+    temp = (((first.get("data") or {}).get("instant") or {}).get("details") or {}).get("air_temperature")
+    if temp is None:
+        return None
+    blk = (first.get("data") or {})
+    symbol = (((blk.get("next_1_hours") or blk.get("next_6_hours") or {}).get("summary") or {}).get("symbol_code")) or ""
+    label = ""
+    for key, ar in MET_SYMBOL_AR:
+        if key in symbol:
+            label = ar
+            break
+    return {"temp": temp, "code": None, "label": label or None}
+
+
 def cairo_weather():
-    """Open-Meteo needs no key. Cached for 15 minutes so we do not hammer it."""
+    """Two keyless sources, cached 15 minutes, so a bad moment upstream is not a broken strip."""
     now_ts = time.time()
     if WEATHER_CACHE["data"] and now_ts - WEATHER_CACHE["at"] < WEATHER_TTL:
         return WEATHER_CACHE["data"]
-    import urllib.request
-    url = ("https://api.open-meteo.com/v1/forecast?latitude=30.0444&longitude=31.2357"
-           "&current=temperature_2m,weather_code&timezone=Africa%2FCairo")
-    try:
-        with urllib.request.urlopen(url, timeout=8) as resp:
-            data = json.loads(resp.read().decode("utf-8", "replace") or "{}")
-        cur = data.get("current") or {}
-        out = {"temp": cur.get("temperature_2m"), "code": cur.get("weather_code")}
-        if out["temp"] is not None:
+    for fetch in (_weather_open_meteo, _weather_met_no):
+        try:
+            out = fetch()
+        except Exception as exc:  # noqa: BLE001
+            app.logger.warning("weather %s failed: %s", fetch.__name__, str(exc)[:120])
+            out = None
+        if out and out.get("temp") is not None:
             WEATHER_CACHE["at"] = now_ts
             WEATHER_CACHE["data"] = out
             return out
-    except Exception as exc:  # noqa: BLE001
-        app.logger.warning("weather failed: %s", str(exc)[:120])
     return WEATHER_CACHE["data"] or {}
 
 
 @app.get("/api/strip")
 def api_strip():
     w = cairo_weather()
-    return jsonify({"ok": True, "city": "القاهرة", "temp": w.get("temp"), "code": w.get("code")})
+    return jsonify({"ok": True, "city": "القاهرة", "temp": w.get("temp"),
+                    "code": w.get("code"), "label": w.get("label")})
 
 
 # --------------------------------------------------------------------------- #

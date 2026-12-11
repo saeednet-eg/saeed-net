@@ -735,7 +735,7 @@ loadJobs(); setInterval(loadJobs, 4000);
   setInterval(paintDate, 60000);
   fetch("/api/strip").then(function (r) { return r.json(); }).then(function (d) {
     if (!d || d.temp === null || d.temp === undefined) return;
-    const label = WEATHER[d.code] || "";
+    const label = d.label || WEATHER[d.code] || "";
     wEl.textContent = (d.city || "القاهرة") + " " + Math.round(d.temp) + "°" + (label ? " " + label : "");
     wEl.classList.remove("hidden");
   }).catch(function () { /* no weather: date and clock are enough */ });
