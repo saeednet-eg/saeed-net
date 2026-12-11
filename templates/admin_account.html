@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>{{ app_name }} — حساب {{ u.username }}</title>
+<style>
+  :root{--bg:#000;--card:#0a0a0a;--card2:#111;--line:#171717;--txt:#fff;--muted:#8b8b8b;--dim:#6f6f6f;--accent:#c9f24d;--accent-d:#b6dd42;--danger:#ff6b6b;--radius:10px}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--txt);min-height:100vh;font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+       font-size:16px;line-height:1.6;padding:16px 12px 40px;display:flex;flex-direction:column;align-items:center}
+  .wrap{width:100%;max-width:720px}
+  header{display:flex;align-items:center;gap:10px;margin:4px 0 14px}
+  .logo{width:38px;height:38px;border-radius:10px;flex:0 0 auto;display:block}
+  h1{font-size:19px;margin:0;font-weight:800}
+  .sub{color:var(--muted);font-size:12.5px;margin:0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:15px;margin-bottom:13px}
+  .bal{display:flex;justify-content:space-between;align-items:flex-end;gap:10px}
+  .bal b{font-size:32px;font-weight:900;color:var(--accent);line-height:1.1}
+  .bal span{color:var(--muted);font-size:12.5px;display:block}
+  label{display:block;font-size:12.5px;color:var(--muted);margin:12px 0 6px}
+  input{width:100%;padding:11px;border-radius:11px;border:1px solid var(--line);background:#0f0f0f;color:var(--txt);font-size:15px;font-family:inherit}
+  .btn{display:flex;align-items:center;justify-content:center;width:100%;margin-top:12px;padding:13px;
+       border:none;border-radius:13px;background:var(--accent);color:#0a0a0a;font-size:15px;font-weight:800;font-family:inherit;cursor:pointer}
+  .row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+  .row:last-child{border-bottom:none}
+  .plus{color:#9fe6a0;font-weight:800;white-space:nowrap}
+  .minus{color:#ffb3b3;font-weight:800;white-space:nowrap}
+  .meta{color:var(--muted);font-size:12px}
+  a.back{font-size:13px;color:#9a9a9a;text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:7px 12px}
+  .foot{color:var(--dim);font-size:11.5px;text-align:center;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/logo.svg" alt="{{ app_name }}">
+    <div style="flex:1">
+      <h1>{{ u.username }}</h1>
+      <p class="sub">رصيد النقاط وسجلها</p>
+    </div>
+    <a class="back" href="/admin">اللوحة</a>
+  </header>
+
+  <div class="card">
+    <div class="bal">
+      <div>
+        <b>{{ u.points }}</b>
+        <span>نقطة = {{ egp }} جنيه</span>
+      </div>
+      <div style="text-align:left">
+        <span>الحساب</span>
+        <span style="color:#fff;font-weight:800">#{{ u.id }}</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:800">عدّل النقاط</div>
+    <form method="post" action="/admin/points">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="user_id" value="{{ u.id }}">
+      <label for="delta">النقاط (بالسالب لو عايز تخصم)</label>
+      <input id="delta" name="delta" type="number" step="1" placeholder="500" required>
+      <label for="reason">السبب (هيتسجل في السجل)</label>
+      <input id="reason" name="reason" type="text" maxlength="120" placeholder="رصيد تجريبي / تعويض / تصحيح" required>
+      <button class="btn" type="submit">طبّق التعديل</button>
+    </form>
+    <p class="meta" style="margin-top:10px">كل تعديل بيتسجل بسببه وبالرصيد اللي بعده، ويظهر للحساب في صفحة "حسابي".</p>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:800;margin-bottom:6px">سجل النقاط</div>
+    {% for r in rows %}
+    <div class="row">
+      <div>
+        <div>{{ r.reason or 'بدون سبب' }}</div>
+        <div class="meta">{{ r.when }}{% if r.actor %} · {{ r.actor }}{% endif %} · الرصيد بعده {{ r.balance_after }}</div>
+      </div>
+      <div class="{{ 'plus' if r.delta > 0 else 'minus' }}">{{ '+' if r.delta > 0 else '' }}{{ r.delta }}</div>
+    </div>
+    {% else %}
+    <div class="meta" style="padding:10px 0">مفيش حركات على النقاط لسه.</div>
+    {% endfor %}
+  </div>
+
+  <p class="foot">النقاط بتتغير بس من الدعوات، الشراء من المتجر، طلبات السحب، وتعديلات المالك.</p>
+</div>
+</body>
+</html>

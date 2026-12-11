@@ -42,6 +42,8 @@
   .switch{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0}
   .switch input{width:20px;height:20px;accent-color:#c9f24d}
   .foot{color:#5f6f8c;font-size:11.5px;text-align:center;margin-top:6px}
+  .ptsForm{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap}
+  .ptsForm input{padding:7px 9px;border-radius:9px;border:1px solid var(--line);background:#0f0f0f;color:var(--txt);font-size:12.5px;font-family:inherit}
   .search{display:flex;gap:8px}
   .search input{flex:1}
   .search button{white-space:nowrap;padding:12px 14px;border-radius:12px;border:1px solid var(--line);
@@ -139,7 +141,15 @@
           {% if u.flagged == 1 %}<span class="tag">مراجعة</span>{% endif %}
         </div>
         <div class="meta">اتعمل {{ u.when }} · {{ u.downloads }} تحميل · آخر تحميل {{ u.last }}</div>
-        <div class="meta">كود: <b dir="ltr">{{ u.code or '—' }}</b> · {{ u.points }} نقطة · دعا {{ u.invited }} · شكله: {{ u.look }}</div>
+        <div class="meta">كود: <b dir="ltr">{{ u.code or '—' }}</b> · <b>{{ u.points }}</b> نقطة · دعا {{ u.invited }} · شكله: {{ u.look }}</div>
+        <form method="post" action="/admin/points" class="ptsForm">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="user_id" value="{{ u.id }}">
+          <input type="number" name="delta" step="1" placeholder="+/-" style="width:74px" required>
+          <input type="text" name="reason" maxlength="120" placeholder="السبب" style="width:120px" required>
+          <button class="mini" type="submit">عدّل النقاط</button>
+        </form>
+        <div class="meta"><a href="/admin/account/{{ u.id }}" style="color:#9a9a9a">سجل النقاط</a></div>
       </div>
       <div class="acts">
         {% if not u.is_admin %}

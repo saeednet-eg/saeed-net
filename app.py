@@ -758,6 +758,13 @@ def account():
     invite["per"] = store.invite_points()
     invite["look"] = theme_for(user)["name"]
     try:
+        invite["ledger"] = store.ledger_for(user["id"], 20)
+    except Exception:  # noqa: BLE001
+        invite["ledger"] = []
+    for row in invite["ledger"]:
+        row["delta"] = int(row.get("delta") or 0)
+        row["when"] = str(row.get("created_at") or "")[:16].replace("T", " ")
+    try:
         pending = store.pending_withdrawal(user["id"])
     except Exception:  # noqa: BLE001
         pending = None
@@ -961,6 +968,47 @@ def withdraw_post():
     if not ok:
         return redirect("/withdraw?msg=" + why)
     return redirect("/withdraw?msg=sent")
+
+
+@app.post("/admin/points")
+@admin_required
+def admin_points():
+    if not csrf_ok():
+        return redirect("/admin")
+    try:
+        uid = int(request.form.get("user_id") or 0)
+        delta = int(request.form.get("delta") or 0)
+    except ValueError:
+        return redirect("/admin")
+    reason = (request.form.get("reason") or "").strip() or "تعديل من المالك"
+    target = store.user_by_id(uid)
+    if not target or not delta:
+        return redirect("/admin")
+    try:
+        store.add_points(uid, delta, reason, "owner")
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("points adjust failed: %s", exc)
+    return redirect("/admin/account/%d" % uid)
+
+
+@app.get("/admin/account/<int:uid>")
+@admin_required
+def admin_account(uid):
+    target = store.user_by_id(uid)
+    if not target:
+        return redirect("/admin")
+    rows = []
+    try:
+        rows = store.ledger_for(uid, 60)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("ledger failed: %s", exc)
+    for r in rows:
+        r["when"] = str(r.get("created_at") or "")[:16].replace("T", " ")
+        r["delta"] = int(r.get("delta") or 0)
+    t = csrf_token()
+    return csrf_page(render_template("admin_account.html", app_name=APP_NAME, u=target,
+                                     rows=rows, csrf=t, me=g.user,
+                                     egp=("%g" % store.points_to_egp(int(target.get("points") or 0)))), t)
 
 
 @app.get("/admin/review")

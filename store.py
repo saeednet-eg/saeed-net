@@ -126,6 +126,9 @@ def init():
         f"id {idcol}, user_id INTEGER NOT NULL, points INTEGER NOT NULL, "
         f"egp REAL NOT NULL, method TEXT NOT NULL, wallet TEXT NOT NULL, "
         f"status TEXT NOT NULL, created_at TEXT NOT NULL, decided_at TEXT, note TEXT)")
+    run(f"CREATE TABLE IF NOT EXISTS points_ledger ("
+        f"id {idcol}, user_id INTEGER NOT NULL, delta INTEGER NOT NULL, "
+        f"reason TEXT, balance_after INTEGER, actor TEXT, created_at TEXT NOT NULL)")
 
 
 # --------------------------------------------------------------------------- #
@@ -312,6 +315,10 @@ def delete_user(user_id):
         run("DELETE FROM withdrawals WHERE user_id = %s", (user_id,))
     except Exception:  # noqa: BLE001
         pass
+    try:
+        run("DELETE FROM points_ledger WHERE user_id = %s", (user_id,))
+    except Exception:  # noqa: BLE001
+        pass
     run("DELETE FROM users WHERE id = %s", (user_id,))
 
 
@@ -367,10 +374,14 @@ def attribute_invite(new_user_id, inviter_id, pay=True):
         return 0
     pts = invite_points()
     if pts:
-        run("UPDATE users SET points = COALESCE(points,0) + %s WHERE id = %s",
-            (pts, inviter_id))
+        add_points(inviter_id, pts, "دعوة %s" % _name_of(new_user_id), "invite")
     run("UPDATE users SET invite_paid = 1 WHERE id = %s", (new_user_id,))
     return pts
+
+
+def _name_of(user_id):
+    row = run("SELECT username FROM users WHERE id = %s", (user_id,), fetch="one") or {}
+    return row.get("username") or ("#%s" % user_id)
 
 
 def pay_pending_invite(user_id):
@@ -382,7 +393,7 @@ def pay_pending_invite(user_id):
         return 0
     pts = invite_points()
     if pts:
-        run("UPDATE users SET points = COALESCE(points,0) + %s WHERE id = %s", (pts, inviter))
+        add_points(inviter, pts, "دعوة %s (بعد المراجعة)" % _name_of(user_id), "invite")
     run("UPDATE users SET invite_paid = 1 WHERE id = %s", (user_id,))
     return pts
 
@@ -433,13 +444,36 @@ def unlock_theme(user_id, theme_id, price):
     have = int(row.get("points") or 0)
     if have < int(price):
         return False, "poor", have
-    run("UPDATE users SET points = COALESCE(points,0) - %s WHERE id = %s",
-        (int(price), user_id))
+    left = add_points(user_id, -int(price), "فتح شكل %s" % theme_id, "shop")
     run("INSERT INTO unlocks (user_id, theme_id, created_at) VALUES (%s, %s, %s)",
         (user_id, theme_id, now()))
-    left = run("SELECT COALESCE(points,0) AS points FROM users WHERE id = %s",
-               (user_id,), fetch="one") or {}
-    return True, "ok", int(left.get("points") or 0)
+    return True, "ok", left
+
+
+# --------------------------------------------------------------------------- #
+# points ledger: every move of points is recorded with a reason
+# --------------------------------------------------------------------------- #
+def add_points(user_id, delta, reason="", actor=""):
+    """Move points and write the ledger row. Returns the new balance."""
+    delta = int(delta or 0)
+    if not user_id or not delta:
+        row = run("SELECT COALESCE(points,0) AS points FROM users WHERE id = %s",
+                  (user_id,), fetch="one") or {}
+        return int(row.get("points") or 0)
+    run("UPDATE users SET points = COALESCE(points,0) + %s WHERE id = %s",
+        (delta, user_id))
+    row = run("SELECT COALESCE(points,0) AS points FROM users WHERE id = %s",
+              (user_id,), fetch="one") or {}
+    left = int(row.get("points") or 0)
+    run("INSERT INTO points_ledger (user_id, delta, reason, balance_after, actor, created_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s)",
+        (user_id, delta, (reason or "")[:160], left, (actor or "")[:60], now()))
+    return left
+
+
+def ledger_for(user_id, limit=40):
+    return run("SELECT delta, reason, balance_after, actor, created_at FROM points_ledger "
+               "WHERE user_id = %s ORDER BY id DESC LIMIT %s", (user_id, limit), fetch="all")
 
 
 def set_active_theme(user_id, theme_id):
@@ -530,13 +564,11 @@ def request_withdrawal(user_id, points, method, wallet, min_points=None):
     if owner and int(owner.get("user_id") or 0) != int(user_id):
         return False, "wallet_used", have
     egp = points_to_egp(points)
-    run("UPDATE users SET points = COALESCE(points,0) - %s WHERE id = %s", (points, user_id))
+    left = add_points(user_id, -points, "طلب سحب %s جنيه" % ("%g" % egp), "withdraw")
     run("INSERT INTO withdrawals (user_id, points, egp, method, wallet, status, created_at) "
         "VALUES (%s, %s, %s, %s, %s, 'pending', %s)",
         (user_id, points, egp, method, wallet, now()))
-    left = run("SELECT COALESCE(points,0) AS points FROM users WHERE id = %s",
-               (user_id,), fetch="one") or {}
-    return True, "ok", int(left.get("points") or 0)
+    return True, "ok", left
 
 
 def decide_withdrawal(wid, action, note=""):
@@ -551,8 +583,8 @@ def decide_withdrawal(wid, action, note=""):
     if action == "reject":
         run("UPDATE withdrawals SET status = 'rejected', decided_at = %s, note = %s WHERE id = %s",
             (now(), (note or "")[:200], wid))
-        run("UPDATE users SET points = COALESCE(points,0) + %s WHERE id = %s",
-            (int(row.get("points") or 0), row.get("user_id")))
+        add_points(row.get("user_id"), int(row.get("points") or 0),
+                   "استرجاع طلب سحب مرفوض", "withdraw")
         return True, "rejected"
     return False, "unknown",
 

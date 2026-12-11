@@ -72,6 +72,18 @@
   </div>
 
   <div class="card">
+    <div style="font-weight:800;margin-bottom:6px">سجل النقاط</div>
+    {% for l in invite.ledger %}
+    <div class="row">
+      <div class="t">{{ l.reason or 'تعديل' }}<div style="color:var(--muted);font-size:11.5px;font-weight:400">{{ l.when }}</div></div>
+      <div class="m" style="color:{{ '#9fe6a0' if l.delta > 0 else '#ffb3b3' }};font-weight:800">{{ '+' if l.delta > 0 else '' }}{{ l.delta }}</div>
+    </div>
+    {% else %}
+    <div class="empty">لسه مفيش حركات نقاط.</div>
+    {% endfor %}
+  </div>
+
+  <div class="card">
     <div style="font-weight:800;margin-bottom:6px">آخر التحميلات</div>
     {% if history %}
       {% for h in history %}
