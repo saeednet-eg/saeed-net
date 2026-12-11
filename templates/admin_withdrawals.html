@@ -74,7 +74,7 @@
   </div>
 
   {% for r in rows %}
-  <div class="req">
+  <div class="req" id="w{{ r.id }}">
     <div class="top">
       <div>
         <div class="who">{{ r.username or ('حساب #' ~ r.user_id) }}</div>

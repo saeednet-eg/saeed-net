@@ -633,6 +633,44 @@ def notify_done(job):
 
 
 # --------------------------------------------------------------------------- #
+# telling the owner the moment someone asks for a withdrawal
+# --------------------------------------------------------------------------- #
+OWNER_ALERT_EMAIL = os.environ.get("OWNER_ALERT_EMAIL", "egyttelcome@gmail.com").strip()
+
+
+def owner_ids():
+    try:
+        rows = store.run("SELECT id FROM users WHERE COALESCE(is_admin, 0) = 1", fetch="all") or []
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("owner list failed: %s", exc)
+        return []
+    return [int(r["id"]) for r in rows]
+
+
+def alert_new_withdrawal(wd, username):
+    """Push to every device the owner turned notifications on for: name and amount on the lock screen."""
+    panel = request.host_url.rstrip("/") + "/admin/withdrawals#w%s" % wd.get("id", "")
+    method = WITHDRAW_METHOD_NAMES.get(wd.get("method"), wd.get("method") or "")
+    try:
+        egp_txt = "%g" % float(wd.get("egp_h") or wd.get("egp") or 0)
+    except (TypeError, ValueError):
+        egp_txt = str(wd.get("egp_h") or wd.get("egp") or "")
+    title = "%s طلب سحب %s جنيه" % (username, egp_txt)
+    line = "%s نقطة عبر %s — محفظة %s. دوس تفتح الطلب." % (
+        wd.get("points"), method, wd.get("wallet"))
+    owners = owner_ids()
+    pushed = 0
+    for uid in owners:
+        try:
+            pushed += push_to_user(uid, title, line, panel, "wd-%s" % wd.get("id", ""))
+        except Exception as exc:  # noqa: BLE001
+            app.logger.warning("withdraw push failed: %s", exc)
+    app.logger.info("withdraw alert #%s: %d owner(s), %d push device(s)",
+                    wd.get("id"), len(owners), pushed)
+    return pushed
+
+
+# --------------------------------------------------------------------------- #
 # monthly invite leaderboard
 # --------------------------------------------------------------------------- #
 LB_BONUS = [100, 80, 60, 50, 40, 30, 25, 20, 15, 10]
@@ -1163,6 +1201,13 @@ def withdraw_post():
         return redirect("/withdraw?msg=error")
     if not ok:
         return redirect("/withdraw?msg=" + why)
+    try:
+        wd = store.pending_withdrawal(user["id"]) or {}
+        if wd:
+            wd["egp_h"] = store.points_to_egp(wd.get("points") or 0)
+            alert_new_withdrawal(wd, user.get("username") or ("#%s" % user["id"]))
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("withdraw alert failed: %s", exc)
     return redirect("/withdraw?msg=sent")
 
 
