@@ -49,14 +49,15 @@
     {% if error %}<div class="err">{{ error }}</div>{% endif %}
     <form method="post" action="{{ '/signup' if mode == 'signup' else '/login' }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label for="email">الإيميل</label>
-      <input id="email" name="email" type="email" inputmode="email" autocomplete="email"
-             value="{{ email or '' }}" required>
-      <label for="password">كلمة السر</label>
+      <label for="username">الاسم</label>
+      <input id="username" name="username" type="text" inputmode="text" autocomplete="username"
+             value="{{ username or '' }}" minlength="3" maxlength="20" required
+             pattern="[A-Za-z0-9_\u0600-\u06FF]{3,20}" dir="auto">
+      <label for="password">الباسورد</label>
       <input id="password" name="password" type="password" autocomplete="{{ 'new-password' if mode == 'signup' else 'current-password' }}"
              minlength="8" required>
       {% if mode == 'signup' %}
-      <label for="password2">كلمة السر تاني</label>
+      <label for="password2">الباسورد تاني</label>
       <input id="password2" name="password2" type="password" autocomplete="new-password" minlength="8" required>
       {% endif %}
       <button class="btn" type="submit">{{ 'اعمل حساب' if mode == 'signup' else 'دخول' }}</button>
@@ -69,7 +70,7 @@
       {% endif %}
     </div>
   </div>
-  <p class="note">كلمة السر بتتخزن مشفّرة، ومحدش يقدر يشوفها.</p>
+  <p class="note">الباسورد بيتخزن مشفّر، ومحدش يقدر يشوفه — ولا إحنا.</p>
 </div>
 </body>
 </html>

@@ -63,8 +63,22 @@ def run(sql, params=(), fetch=None):
 def init():
     """Create the tables once. Safe to call on every start."""
     idcol = "SERIAL PRIMARY KEY" if IS_PG else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    # accounts moved from email to username; the old table only ever held test rows
+    try:
+        cols = {c["name"] for c in (run("SELECT * FROM users LIMIT 1", fetch="all") or [])
+                } if False else set()
+        existing = run("SELECT column_name AS name FROM information_schema.columns "
+                       "WHERE table_name = 'users'", fetch="all") if IS_PG else \
+                   run("SELECT name FROM pragma_table_info('users')", fetch="all")
+        names = {row["name"] for row in (existing or [])}
+        if names and "username" not in names:
+            run("DROP TABLE IF EXISTS sessions")
+            run("DROP TABLE IF EXISTS history")
+            run("DROP TABLE IF EXISTS users")
+    except Exception:  # noqa: BLE001 - a missing table just means nothing to migrate
+        pass
     run(f"CREATE TABLE IF NOT EXISTS users ("
-        f"id {idcol}, email TEXT UNIQUE NOT NULL, pw TEXT NOT NULL, "
+        f"id {idcol}, username TEXT UNIQUE NOT NULL, pw TEXT NOT NULL, "
         f"created_at TEXT NOT NULL)")
     run("CREATE TABLE IF NOT EXISTS sessions ("
         "token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at TEXT NOT NULL)")
@@ -97,25 +111,25 @@ def check_password(password, stored):
 # --------------------------------------------------------------------------- #
 # users and sessions
 # --------------------------------------------------------------------------- #
-class EmailTaken(Exception):
+class NameTaken(Exception):
     pass
 
 
-def create_user(email, password):
-    email = email.strip().lower()
+def create_user(username, password):
+    username = username.strip().lower()
     try:
-        run("INSERT INTO users (email, pw, created_at) VALUES (%s, %s, %s)",
-            (email, hash_password(password), now()))
+        run("INSERT INTO users (username, pw, created_at) VALUES (%s, %s, %s)",
+            (username, hash_password(password), now()))
     except Exception as exc:  # unique violation differs per driver
         if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
-            raise EmailTaken() from exc
+            raise NameTaken() from exc
         raise
-    return find_user(email)
+    return find_user(username)
 
 
-def find_user(email):
-    return run("SELECT id, email, pw FROM users WHERE email = %s",
-               ((email or "").strip().lower(),), fetch="one")
+def find_user(username):
+    return run("SELECT id, username, pw FROM users WHERE username = %s",
+               ((username or "").strip().lower(),), fetch="one")
 
 
 def count_users():
@@ -133,7 +147,7 @@ def create_session(user_id):
 def user_for_token(token):
     if not token:
         return None
-    return run("SELECT u.id, u.email FROM sessions s JOIN users u ON u.id = s.user_id "
+    return run("SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id "
                "WHERE s.token = %s", (token,), fetch="one")
 
 

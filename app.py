@@ -415,7 +415,7 @@ def index():
     if not user:
         return redirect("/login")
     token = csrf_token()
-    html = render_template("index.html", app_name=APP_NAME, email=user["email"], csrf=token)
+    html = render_template("index.html", app_name=APP_NAME, username=user["username"], csrf=token)
     resp = make_response(html)
     resp.set_cookie(CSRF_COOKIE, token, max_age=60 * 60 * 6,
                     httponly=True, secure=True, samesite="Lax", path="/")
@@ -453,10 +453,17 @@ def set_session_cookie(resp, token):
     return resp
 
 
-def auth_page(mode, error="", email="", status=200):
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_\u0600-\u06FF]{3,20}$")
+
+
+def valid_username(name):
+    return bool(USERNAME_RE.match((name or "").strip()))
+
+
+def auth_page(mode, error="", username="", status=200):
     token = csrf_token()
     html = render_template("auth.html", app_name=APP_NAME, mode=mode,
-                           error=error, email=email, csrf=token)
+                           error=error, username=username, csrf=token)
     resp = make_response(html, status)
     resp.set_cookie(CSRF_COOKIE, token, max_age=60 * 60 * 6,
                     httponly=True, secure=True, samesite="Lax", path="/")
@@ -474,11 +481,11 @@ def login_page():
 def login_post():
     if not csrf_ok():
         return auth_page("login", "الصفحة قديمة، جرّب تاني.", status=400)
-    email = (request.form.get("email") or "").strip()
+    username = (request.form.get("username") or "").strip()
     password = request.form.get("password") or ""
-    user = store.find_user(email) if ensure_db() else None
+    user = store.find_user(username) if ensure_db() else None
     if not user or not store.check_password(password, user["pw"]):
-        return auth_page("login", "الإيميل أو كلمة السر غلط.", email, status=401)
+        return auth_page("login", "الاسم أو الباسورد غلط.", username, status=401)
     token = store.create_session(user["id"])
     return set_session_cookie(make_response(redirect("/")), token)
 
@@ -494,21 +501,21 @@ def signup_page():
 def signup_post():
     if not csrf_ok():
         return auth_page("signup", "الصفحة قديمة، جرّب تاني.", status=400)
-    email = (request.form.get("email") or "").strip().lower()
+    username = (request.form.get("username") or "").strip()
     password = request.form.get("password") or ""
     password2 = request.form.get("password2") or ""
-    if "@" not in email or "." not in email.split("@")[-1] or len(email) > 190:
-        return auth_page("signup", "اكتب إيميل صح.", email, status=400)
+    if not valid_username(username):
+        return auth_page("signup", "الاسم لازم من 3 لـ 20 حرف، حروف أو أرقام أو _ بس.", username, status=400)
     if len(password) < 8:
-        return auth_page("signup", "كلمة السر لازم 8 حروف أو أرقام على الأقل.", email, status=400)
+        return auth_page("signup", "الباسورد قصير، لازم 8 حروف أو أرقام على الأقل.", username, status=400)
     if password != password2:
-        return auth_page("signup", "كلمتين السر مش زي بعض.", email, status=400)
+        return auth_page("signup", "كلمتين الباسورد مش زي بعض.", username, status=400)
     if not ensure_db():
-        return auth_page("signup", "قاعدة البيانات مش متاحة دلوقتي. جرّب بعد شوية.", email, status=503)
+        return auth_page("signup", "الموقع مش قادر يوصل لقاعدة البيانات دلوقتي. جرّب بعد شوية.", username, status=503)
     try:
-        user = store.create_user(email, password)
-    except store.EmailTaken:
-        return auth_page("signup", "الإيميل ده عليه حساب بالفعل. ادخل بدل ما تعمل حساب جديد.", email, status=409)
+        user = store.create_user(username, password)
+    except store.NameTaken:
+        return auth_page("signup", "الاسم ده مستخدم بالفعل، جرّب اسم تاني.", username, status=409)
     token = store.create_session(user["id"])
     return set_session_cookie(make_response(redirect("/")), token)
 
@@ -544,7 +551,7 @@ def account():
         stamp = str(row.get("created_at") or "")
         row["when"] = stamp[:10]
     token = csrf_token()
-    html = render_template("account.html", app_name=APP_NAME, email=user["email"],
+    html = render_template("account.html", app_name=APP_NAME, username=user["username"],
                            history=rows, csrf=token)
     resp = make_response(html)
     resp.set_cookie(CSRF_COOKIE, token, max_age=60 * 60 * 6,
