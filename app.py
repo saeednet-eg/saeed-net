@@ -26,7 +26,7 @@ import uuid
 from functools import wraps
 from pathlib import Path
 
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 from flask import (Flask, g, jsonify, make_response, redirect, render_template,
                    request, send_file, send_from_directory)
@@ -298,6 +298,48 @@ def is_youtube(url):
     return any(host == h or host.endswith("." + h) for h in YT_HOSTS)
 
 
+SHORT_HOSTS = ("vm.tiktok.com", "vt.tiktok.com", "vm.tiktokv.com", "vt.tiktokv.com")
+
+
+def resolve_short(url):
+    """Share links (vm.tiktok.com/ZM..., /t/...) are followed to the real video first."""
+    try:
+        parts = urlsplit(url)
+    except Exception:  # noqa: BLE001
+        return url
+    host = (parts.netloc or "").lower().split(":")[0]
+    short = any(host == h or host.endswith("." + h) for h in SHORT_HOSTS) or "/t/" in (parts.path or "")
+    if not short:
+        return url
+    import urllib.request
+    req = urllib.request.Request(url, method="GET", headers={
+        "User-Agent": ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+                       "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"),
+        "Accept": "text/html,application/xhtml+xml",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            final = resp.geturl()
+        if final and final.startswith("http") and final != url:
+            app.logger.info("resolved share link %s -> %s", host, urlsplit(final).netloc)
+            return final
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("share link resolve failed: %s", str(exc)[:120])
+    return url
+
+
+def tidy_link(url):
+    """Drop the tracking junk TikTok adds to share links."""
+    try:
+        p = urlsplit(url)
+    except Exception:  # noqa: BLE001
+        return url
+    host = (p.netloc or "").lower()
+    if host.endswith("tiktok.com") and "/video/" in (p.path or ""):
+        return urlunsplit((p.scheme, p.netloc, p.path, "", ""))
+    return url
+
+
 def clean_url(raw):
     """Return a normalised http(s) URL or raise ValueError with an Arabic text."""
     url = (raw or "").strip()
@@ -316,7 +358,7 @@ def clean_url(raw):
         raise ValueError("اللينك مش صح. الصق لينك الفيديو كامل.")
     if blocked_host(host):
         raise ValueError("اللينك ده مش مسموح.")
-    return url
+    return tidy_link(resolve_short(url))
 
 
 def blocked_host(host):
@@ -388,6 +430,12 @@ def base_args():
 
 
 AR_ERRORS = [
+    (r"tiktok.*(unable to extract|unexpected response|status code 1020|status code 429)|"
+     r"(unable to extract|unexpected response from webpage request).*tiktok",
+     "تيك توك رافض التحميل دلوقتي، جرّب تاني بعد شوية."),
+    (r"tiktok.*(video not found|status code 10204|no video formats)|"
+     r"status code 10204",
+     "اللينك ده مش شغال أو الفيديو اتحذف من تيك توك."),
     (r"sign in to confirm|not a bot|confirm you.{0,3}re not a bot",
      "يوتيوب رفض الطلب من سيرفر الموقع (حماية من البوتات). جرّب تاني بعد شوية، أو حط ملف الكوكيز (COOKIES_FILE) على السيرفر."),
     (r"private video|login required|account authentication|only works when logged-in|cookies",
@@ -416,7 +464,7 @@ def arabic_error(text):
     for pattern, msg in AR_ERRORS:
         if re.search(pattern, low):
             return msg
-    return "مش عارف أحمّل اللينك ده. اتأكد إنه شغال وبيفتح في المتصفح، وجرّب تاني."
+    return "اللينك ده مش شغال. اتأكد إنه بيفتح في المتصفح، أو جرّب تاني بعد شوية."
 
 
 def human_size(num):
