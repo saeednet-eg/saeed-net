@@ -171,7 +171,7 @@
   <div class="card">
     <label class="lbl" for="url">لينك الفيديو</label>
     <div class="inputRow">
-      <textarea id="url" rows="1" placeholder="https://..." autocomplete="off" spellcheck="false" inputmode="url"></textarea>
+      <textarea id="url" rows="1" placeholder="https://... (ممكن تلصق كذا لينك، كل واحد في سطر)" autocomplete="off" spellcheck="false" inputmode="url"></textarea>
       <button class="pasteBtn" id="pasteBtn" title="الصق من الحافظة" aria-label="الصق">لصق</button>
     </div>
     <p class="clipHint hidden" id="clipHint">لصقنا اللينك اللي في الكليبورد. <button type="button" id="clipClear">امسحه</button></p>
@@ -205,6 +205,7 @@
       </div>
     </div>
     <div class="plList hidden" id="plList"></div>
+    <div class="plList hidden" id="batchList"></div>
     <div class="qualities" id="qualities"></div>
     <button class="btn" id="dlBtn">تحميل</button>
   </div>
@@ -255,12 +256,12 @@ const $ = (id) => document.getElementById(id);
 const urlEl = $("url"), fetchBtn = $("fetchBtn"), pasteBtn = $("pasteBtn");
 const errCard = $("errCard"), errText = $("errText");
 const infoCard = $("infoCard"), thumb = $("thumb"), dur = $("dur"), titleEl = $("title"), srcEl = $("src");
-const qualitiesEl = $("qualities"), dlBtn = $("dlBtn"), plList = $("plList");
+const qualitiesEl = $("qualities"), dlBtn = $("dlBtn"), plList = $("plList"), batchList = $("batchList");
 const progCard = $("progCard"), progBox = $("progBox"), doneBox = $("doneBox");
 const barFill = $("barFill"), progTxt = $("progTxt"), progPct = $("progPct");
 const doneName = $("doneName"), doneSize = $("doneSize"), saveBtn = $("saveBtn"), againBtn = $("againBtn");
 
-let state = { url: "", title: "", quality: "0", playlist: false, jobId: null, timer: null };
+let state = { url: "", title: "", quality: "0", playlist: false, batch: [], jobId: null, timer: null };
 
 const ARABIC = {
   fetching: "بجيب بيانات الفيديو…",
@@ -313,9 +314,17 @@ async function post(url, body) {
   return data;
 }
 
+function linksIn(text) {
+  const found = String(text || "").match(/https?:\/\/[^\s<>"']+/gi) || [];
+  return found.map(function (u) { return u.replace(/[.,;!?)]+$/, ""); });
+}
+
 async function getInfo() {
-  const url = urlEl.value.trim();
-  if (!url) { showErr("اكتب لينك الفيديو الأول."); return; }
+  const raw = urlEl.value.trim();
+  if (!raw) { showErr("اكتب لينك الفيديو الأول."); return; }
+  const many = linksIn(raw);
+  const url = many.length > 1 ? many[0] : raw;
+  state.batch = many.length > 1 ? many : [];
   clearErr();
   infoCard.classList.add("hidden");
   progCard.classList.add("hidden");
@@ -385,6 +394,28 @@ async function getInfo() {
       };
       qualitiesEl.appendChild(b);
     });
+    if (state.batch.length > 1) {
+      plList.classList.add("hidden");
+      thumb.style.display = "none";
+      dur.classList.add("hidden");
+      titleEl.textContent = state.batch.length + " لينك";
+      srcEl.textContent = "هنحمّلهم ورا بعض بنفس الجودة";
+      batchList.innerHTML = "";
+      state.batch.forEach(function (u, i) {
+        const row = document.createElement("div");
+        row.className = "plRow";
+        const n = document.createElement("span"); n.className = "plN"; n.textContent = (i + 1);
+        const t = document.createElement("span"); t.className = "plT"; t.textContent = u;
+        t.style.direction = "ltr"; t.style.textAlign = "right";
+        row.appendChild(n); row.appendChild(t);
+        batchList.appendChild(row);
+      });
+      batchList.classList.remove("hidden");
+      dlBtn.textContent = "حمّل الـ" + state.batch.length + " كلهم";
+    } else {
+      batchList.classList.add("hidden");
+      batchList.innerHTML = "";
+    }
     infoCard.classList.remove("hidden");
     infoCard.scrollIntoView({ behavior: "smooth", block: "center" });
   } catch (e) {
@@ -397,6 +428,34 @@ async function getInfo() {
 async function startDownload() {
   clearErr();
   setBusy(dlBtn, true, ARABIC.starting);
+  if (state.batch.length > 1) {
+    let ok = 0, first = null, last = "";
+    for (let i = 0; i < state.batch.length; i++) {
+      try {
+        const r = await post("/api/download", { url: state.batch[i], quality: state.quality, title: "", playlist: false });
+        if (r.ok) { ok++; if (!first) first = r.job_id; }
+        else if (r.error) last = r.error;
+      } catch (e) { last = ARABIC.net; }
+      await new Promise(function (res) { setTimeout(res, 250); });
+    }
+    setBusy(dlBtn, false);
+    infoCard.classList.add("hidden");
+    if (first) {
+      state.jobId = first;
+      progCard.classList.remove("hidden");
+      doneBox.classList.add("hidden");
+      progBox.classList.remove("hidden");
+      barFill.style.width = "0%";
+      progPct.textContent = "0%";
+      progTxt.textContent = "بدأنا " + ok + " تحميل من " + state.batch.length;
+      progCard.scrollIntoView({ behavior: "smooth", block: "center" });
+      poll();
+    } else {
+      showErr(last || "مش عارف أبدأ التحميل.");
+    }
+    loadJobs();
+    return;
+  }
   try {
     const d = await post("/api/download", { url: state.url, quality: state.quality, title: state.title, playlist: state.playlist });
     if (!d.ok) {
