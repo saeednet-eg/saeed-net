@@ -558,6 +558,29 @@ def build_download_cmd(url, quality, outdir, playlist=False, subs=False, start="
     return cmd
 
 
+def shrink_video(src, height=720, crf=30):
+    """Re-encode a finished file smaller. Returns the new path or "" when it fails."""
+    ff = shutil.which("ffmpeg")
+    if not ff:
+        return ""
+    out = src.with_name(src.stem + "-small" + src.suffix)
+    cmd = [ff, "-y", "-i", str(src), "-vf", "scale=-2:%d" % height,
+           "-c:v", "libx264", "-crf", str(crf), "-preset", "veryfast",
+           "-c:a", "aac", "-b:a", "96k", str(out)]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        if proc.returncode != 0 or not out.is_file() or out.stat().st_size == 0:
+            app.logger.warning("shrink failed: %s", (proc.stderr or "")[-200:])
+            return ""
+        if out.stat().st_size >= src.stat().st_size:
+            out.unlink(missing_ok=True)
+            return ""
+        return str(out)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("shrink error: %s", exc)
+        return ""
+
+
 def run_job(job_id):
     with JOBS_LOCK:
         job = JOBS.get(job_id)
@@ -695,6 +718,15 @@ def run_job(job_id):
                 return
 
             out = max(files, key=lambda p: p.stat().st_size)
+            if job.get("compress") and out.suffix.lower() in (".mp4", ".mkv", ".webm", ".mov"):
+                small = shrink_video(out)
+                if small:
+                    try:
+                        out.unlink()
+                    except OSError:
+                        pass
+                    out = Path(small)
+                    job["shrunk"] = 1
             ext = out.suffix.lstrip(".") or "mp4"
             job["filename"] = f"{safe_name(job.get('title'))}.{ext}"
             job["path"] = str(out)
@@ -2495,6 +2527,7 @@ def api_download():
 
     kind = "playlist" if data.get("playlist") else "video"
     subs = bool(data.get("subs"))
+    compress = bool(data.get("compress"))
     start = str(data.get("start") or "").strip()
     end = str(data.get("end") or "").strip()
     if not (TIME_RE.match(start) and TIME_RE.match(end)) or start >= end:
@@ -2529,6 +2562,7 @@ def api_download():
         "host": host_of(url),
         "guest": gid,
         "subs": subs,
+        "compress": compress,
         "start": start,
         "end": end,
         "dir": str(job_dir),
