@@ -108,10 +108,17 @@
     {% if has_badge %}
       <button class="btn off" type="button" disabled>حسابك موثّق</button>
     {% else %}
-      <form method="post" action="/store/badge" style="margin:0"
-            onsubmit="return confirm('هتخصم {{ badge_price }} نقطة من رصيدك مرة واحدة وتاخد التوثيق للأبد. تمام؟')">
+      <div id="badgeStep1">
+        <button class="btn" type="button" id="badgeAsk">وثّق حسابي بـ {{ badge_price }} نقطة</button>
+      </div>
+      <form id="badgeStep2" method="post" action="/store/badge" style="margin:0;display:none">
         <input type="hidden" name="csrf" value="{{ csrf }}">
-        <button class="btn" type="submit">وثّق حسابي بـ {{ badge_price }} نقطة</button>
+        <p class="hint" style="color:#d9f78a;margin:0 0 10px">
+          هتخصم <b>{{ badge_price }}</b> نقطة من {{ points }} عندك، مرة واحدة بس، والتوثيق بيفضل معاك للأبد.
+          متأكد؟
+        </p>
+        <button class="btn" type="submit">أيوه، اخصم {{ badge_price }} نقطة</button>
+        <button class="btn ghost" type="button" id="badgeCancel" style="margin-top:8px;width:100%">لأ، رجّعني</button>
       </form>
       {% if points < badge_price %}
       <p class="hint">معاك {{ points }} نقطة، وناقصك {{ badge_price - points }}. اعزم حد بكودك وخد نقاط.</p>
@@ -154,6 +161,17 @@
     {% endfor %}
   </div>
 
+  <script>
+    (function () {
+      var ask = document.getElementById("badgeAsk");
+      var s1 = document.getElementById("badgeStep1");
+      var s2 = document.getElementById("badgeStep2");
+      var no = document.getElementById("badgeCancel");
+      if (!ask || !s2) return;
+      ask.addEventListener("click", function () { s1.style.display = "none"; s2.style.display = "block"; });
+      if (no) no.addEventListener("click", function () { s2.style.display = "none"; s1.style.display = "block"; });
+    })();
+  </script>
   <p class="foot">الشكل بيغيّر لون الموقع والأيقونة جواه. أيقونة الموبايل نفسها بتتغير مع تحديث التطبيق.</p>
 </div>
 {% include "_whatsapp.html" %}
