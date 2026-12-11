@@ -1,5 +1,5 @@
 /* نزّلها - service worker: cache the page shell, never cache downloads */
-const CACHE = "saeed-net-v6";
+const CACHE = "saeed-net-v7";
 const SHELL = ["/", "/manifest.webmanifest", "/static/icon-192.png", "/static/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -23,6 +23,8 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;   // downloads and job polling always hit the network
+  // the look can change at any time, so these two always come from the server
+  if (url.pathname === "/theme.css" || url.pathname.startsWith("/logo")) return;
 
   if (req.mode === "navigate") {
     event.respondWith(
