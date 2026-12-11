@@ -745,6 +745,13 @@ def account():
     invite["link"] = "%s/signup?ref=%s" % (request.host_url.rstrip("/"), invite["code"])
     invite["per"] = store.invite_points()
     invite["look"] = theme_for(user)["name"]
+    try:
+        pending = store.pending_withdrawal(user["id"])
+    except Exception:  # noqa: BLE001
+        pending = None
+    invite["pending"] = pending
+    invite["pending_egp"] = ("%g" % float(pending.get("egp") or 0)) if pending else ""
+    invite["egp"] = "%g" % store.points_to_egp(invite["points"])
     token = csrf_token()
     html = render_template("account.html", app_name=APP_NAME, username=user["username"],
                            history=rows, csrf=token, invite=invite)
@@ -865,6 +872,130 @@ def store_apply():
 
 
 # --------------------------------------------------------------------------- #
+# cash withdrawals: points turn into money the owner pays by hand
+# --------------------------------------------------------------------------- #
+WITHDRAW_METHODS = [
+    ("vodafone", "فودافون كاش"),
+    ("instapay", "إنستاباي"),
+    ("orange", "أورنج كاش"),
+    ("we", "وي كاش"),
+    ("etisalat", "اتصالات كاش"),
+]
+WITHDRAW_METHOD_NAMES = dict(WITHDRAW_METHODS)
+WALLET_RE = re.compile(r"^[0-9A-Za-z@._+-]{6,40}$")
+
+
+def withdraw_state(user):
+    try:
+        pending = store.pending_withdrawal(user["id"])
+        history = store.withdrawals_for(user["id"])
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("withdraw data failed: %s", exc)
+        pending, history = None, []
+    for row in history:
+        row["method_name"] = WITHDRAW_METHOD_NAMES.get(row.get("method"), row.get("method"))
+        row["when"] = str(row.get("created_at") or "")[:16].replace("T", " ")
+        row["egp_h"] = ("%g" % float(row.get("egp") or 0))
+    points = int(user.get("points") or 0)
+    return {
+        "points": points,
+        "egp": ("%g" % store.points_to_egp(points)),
+        "per": store.points_per_10egp(),
+        "min": store.min_withdraw_points(),
+        "min_egp": ("%g" % store.points_to_egp(store.min_withdraw_points())),
+        "pending": pending,
+        "history": history,
+        "pending_egp": ("%g" % float(pending.get("egp") or 0)) if pending else "",
+        "pending_method": (WITHDRAW_METHOD_NAMES.get(pending.get("method"), "") if pending else ""),
+    }
+
+
+@app.get("/withdraw")
+def withdraw_page():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    state = withdraw_state(user)
+    msg = (request.args.get("msg") or "").strip()
+    token = csrf_token()
+    return csrf_page(render_template("withdraw.html", app_name=APP_NAME, st=state,
+                                     methods=WITHDRAW_METHODS, msg=msg, csrf=token,
+                                     username=user["username"]), token)
+
+
+@app.post("/withdraw")
+def withdraw_post():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    if not csrf_ok():
+        return redirect("/withdraw?msg=csrf")
+    method = (request.form.get("method") or "").strip()
+    wallet = (request.form.get("wallet") or "").strip().replace(" ", "")
+    raw_points = (request.form.get("points") or "").strip()
+    if method not in WITHDRAW_METHOD_NAMES:
+        return redirect("/withdraw?msg=method")
+    if not WALLET_RE.match(wallet):
+        return redirect("/withdraw?msg=wallet")
+    try:
+        points = int(raw_points)
+    except ValueError:
+        return redirect("/withdraw?msg=amount")
+    try:
+        ok, why, _left = store.request_withdrawal(user["id"], points, method, wallet)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("withdraw request failed: %s", exc)
+        return redirect("/withdraw?msg=error")
+    if not ok:
+        return redirect("/withdraw?msg=" + why)
+    return redirect("/withdraw?msg=sent")
+
+
+@app.get("/admin/withdrawals")
+@admin_required
+def admin_withdrawals():
+    status = (request.args.get("status") or "pending").strip()
+    if status not in ("pending", "paid", "rejected", "all"):
+        status = "pending"
+    rows = []
+    counts = {"pending": 0, "paid": 0, "rejected": 0, "pending_egp": 0.0, "paid_egp": 0.0}
+    try:
+        rows = store.list_withdrawals(status)
+        counts = store.withdrawal_counts()
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("withdraw queue failed: %s", exc)
+    for r in rows:
+        r["method_name"] = WITHDRAW_METHOD_NAMES.get(r.get("method"), r.get("method"))
+        r["when"] = str(r.get("created_at") or "")[:16].replace("T", " ")
+        r["egp_h"] = ("%g" % float(r.get("egp") or 0))
+    t = csrf_token()
+    return csrf_page(render_template("admin_withdrawals.html", app_name=APP_NAME, rows=rows,
+                                     status=status, counts=counts, csrf=t, me=g.user,
+                                     min_points=store.min_withdraw_points(),
+                                     per=store.points_per_10egp()), t)
+
+
+@app.post("/admin/withdrawal")
+@admin_required
+def admin_withdrawal_action():
+    if not csrf_ok():
+        return redirect("/admin/withdrawals")
+    try:
+        wid = int(request.form.get("withdrawal_id") or 0)
+    except ValueError:
+        return redirect("/admin/withdrawals")
+    action = (request.form.get("action") or "").strip()
+    note = (request.form.get("note") or "").strip()
+    if action not in ("pay", "reject"):
+        return redirect("/admin/withdrawals")
+    try:
+        store.decide_withdrawal(wid, action, note)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("withdraw decision failed: %s", exc)
+    return redirect("/admin/withdrawals?status=" + ("paid" if action == "pay" else "rejected"))
+
+
+# --------------------------------------------------------------------------- #
 # android package + store pages
 # --------------------------------------------------------------------------- #
 APK_NAME = "nzilha-1.0.0.apk"
@@ -926,7 +1057,7 @@ def pdfzip_download():
 
 SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "egypttelcome@gmail.com").strip()
 # Fill this in (digits only, country code, e.g. "201287083997") when WhatsApp support goes live.
-SUPPORT_WHATSAPP = os.environ.get("SUPPORT_WHATSAPP", "").strip()
+SUPPORT_WHATSAPP = os.environ.get("SUPPORT_WHATSAPP", "201287083997").strip()
 
 
 @app.get("/updates")
@@ -1269,12 +1400,14 @@ def admin_home():
     search = (request.args.get("q") or "").strip()
     users = []
     data = {"users": 0, "downloads_total": 0, "downloads_today": 0,
-            "downloads_week": 0, "top": [], "invites": 0, "points": 0}
+            "downloads_week": 0, "top": [], "invites": 0, "points": 0,
+            "pending": 0, "pending_egp": 0.0, "paid_egp": 0.0}
     try:
         users = store.list_users(search)
         data = store.stats()
         data["invites"] = store.invites_total()
         data["points"] = store.points_total()
+        data.update(store.withdrawal_counts())
     except Exception as exc:  # noqa: BLE001
         app.logger.warning("admin data failed: %s", exc)
     for u in users:
@@ -1294,7 +1427,9 @@ def admin_home():
     t = csrf_token()
     return csrf_page(render_template("admin.html", app_name=APP_NAME, users=users, stats=data,
                                      search=search, signups=signups, max_quality=maxq,
-                                     invite_points=per, csrf=t, me=g.user), t)
+                                     invite_points=per, csrf=t, me=g.user,
+                                     min_withdraw=store.min_withdraw_points(),
+                                     points_per_10egp=store.points_per_10egp()), t)
 
 
 @app.post("/admin/user")
@@ -1336,6 +1471,16 @@ def admin_settings():
     except ValueError:
         per = 10
     store.set_setting("invite_points", max(0, min(1000, per)))
+    try:
+        minw = int(request.form.get("min_withdraw_points") or 500)
+    except ValueError:
+        minw = 500
+    store.set_setting("min_withdraw_points", max(0, min(1000000, minw)))
+    try:
+        rate = int(request.form.get("points_per_10egp") or 100)
+    except ValueError:
+        rate = 100
+    store.set_setting("points_per_10egp", max(1, min(100000, rate)))
     return redirect("/admin")
 
 

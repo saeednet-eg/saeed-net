@@ -62,6 +62,12 @@
     <button class="btn" type="button" id="copyInvite">انسخ لينك الدعوة</button>
     <div style="color:var(--muted);font-size:12.5px;margin-top:8px">دعيت {{ invite.invited }} حد لحد دلوقتي · شكلك الحالي: {{ invite.look }}</div>
     <a class="btn" href="/store" style="margin-top:10px">المتجر — غيّر شكل التطبيق</a>
+    <a class="btn" href="/withdraw" style="margin-top:8px">سحب النقاط كاش ({{ invite.egp }} جنيه متاحين)</a>
+    {% if invite.pending %}
+    <div style="margin-top:10px;padding:10px 12px;border:1px solid rgba(201,242,77,.35);border-radius:12px;background:rgba(201,242,77,.08);font-size:13px;color:#d9f78a">
+      عندك طلب سحب مفتوح: {{ invite.pending.points }} نقطة = {{ invite.pending_egp }} جنيه — مستني التحويل.
+    </div>
+    {% endif %}
     {% endif %}
   </div>
 
@@ -106,5 +112,6 @@
   });
 })();
 </script>
+{% include "_whatsapp.html" %}
 </body>
 </html>

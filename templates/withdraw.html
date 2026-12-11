@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>{{ app_name }} — سحب النقاط</title>
+<style>
+  :root{--bg:#000;--card:#0a0a0a;--card2:#111;--line:#171717;--txt:#fff;--muted:#8b8b8b;--dim:#6f6f6f;--accent:#c9f24d;--accent-d:#b6dd42;--danger:#ff6b6b;--radius:10px}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--txt);min-height:100vh;font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+       font-size:16px;line-height:1.6;padding:18px 14px 40px;display:flex;flex-direction:column;align-items:center}
+  .wrap{width:100%;max-width:560px}
+  header{display:flex;align-items:center;gap:10px;margin:6px 0 14px}
+  .logo{width:38px;height:38px;border-radius:10px;flex:0 0 auto;display:block}
+  h1{font-size:20px;margin:0;font-weight:800}
+  .sub{color:var(--muted);font-size:13px;margin:0}
+  nav{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+  nav a{font-size:13px;color:#9a9a9a;text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:7px 13px;background:var(--card)}
+  nav a.on{color:#0a0a0a;background:var(--accent);border-color:var(--accent);font-weight:800}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:13px}
+  .bal{display:flex;justify-content:space-between;align-items:flex-end;gap:10px}
+  .bal b{font-size:30px;font-weight:900;color:var(--accent);line-height:1.1}
+  .bal span{color:var(--muted);font-size:12.5px;display:block}
+  label{display:block;font-size:13px;color:var(--muted);margin:14px 0 8px}
+  input,select{width:100%;padding:13px;border-radius:13px;border:1px solid var(--line);background:#0f0f0f;color:var(--txt);
+        font-size:16px;font-family:inherit}
+  input:focus,select:focus{outline:none;border-color:var(--accent)}
+  input#wallet{direction:ltr;text-align:left}
+  .btn{display:flex;align-items:center;justify-content:center;width:100%;margin-top:18px;padding:15px;border:none;
+       border-radius:14px;background:var(--accent);color:#0a0a0a;font-size:16.5px;font-weight:800;font-family:inherit;cursor:pointer}
+  .btn:disabled{opacity:.5}
+  .msg{padding:11px 13px;border-radius:12px;font-size:14px;margin-bottom:12px;border:1px solid var(--line);background:var(--card2)}
+  .msg.ok{color:#d9f78a;border-color:rgba(201,242,77,.4);background:rgba(201,242,77,.08)}
+  .msg.bad{color:#ffb3b3;border-color:rgba(255,107,107,.35);background:rgba(255,107,107,.08)}
+  .row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+  .row:last-child{border-bottom:none}
+  .tag{font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:#9fb0c9;white-space:nowrap}
+  .tag.pending{color:#d9f78a;border-color:rgba(201,242,77,.45);background:rgba(201,242,77,.10)}
+  .tag.paid{color:#9fe6a0;border-color:rgba(120,220,130,.4)}
+  .tag.rejected{color:#ffb3b3;border-color:rgba(255,107,107,.4);background:rgba(255,107,107,.1)}
+  .hint{color:var(--muted);font-size:12.5px;margin-top:8px}
+  .foot{color:var(--dim);font-size:12px;text-align:center;margin-top:8px}
+  .ltr{direction:ltr;display:inline-block}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/logo.svg" alt="{{ app_name }}">
+    <div style="flex:1">
+      <h1>سحب النقاط</h1>
+      <p class="sub">حوّل نقاطك فلوس على المحفظة</p>
+    </div>
+  </header>
+
+  <nav>
+    <a href="/">تحميل جديد</a>
+    <a href="/files">ملفاتي</a>
+    <a href="/store">المتجر</a>
+    <a href="/withdraw" class="on">سحب</a>
+    <a href="/account">حسابي</a>
+  </nav>
+
+  {% if msg == 'sent' %}<div class="msg ok">طلبك وصل. هنحوّل المبلغ وهتلاقي الحالة هنا وفي حسابك.</div>{% endif %}
+  {% if msg == 'min' %}<div class="msg bad">أقل مبلغ للسحب {{ st.min }} نقطة ({{ st.min_egp }} جنيه).</div>{% endif %}
+  {% if msg == 'short' %}<div class="msg bad">النقاط اللي عندك أقل من المبلغ المطلوب.</div>{% endif %}
+  {% if msg == 'pending' %}<div class="msg bad">عندك طلب سحب مفتوح. استنى لما يتحوّل الأول.</div>{% endif %}
+  {% if msg == 'wallet' %}<div class="msg bad">رقم المحفظة مش صح، اكتبه من غير مسافات (أرقام أو حساب إنستاباي).</div>{% endif %}
+  {% if msg == 'method' %}<div class="msg bad">اختار طريقة التحويل.</div>{% endif %}
+  {% if msg == 'amount' %}<div class="msg bad">اكتب عدد نقاط صحيح.</div>{% endif %}
+  {% if msg == 'error' %}<div class="msg bad">حصلت مشكلة، جرّب تاني.</div>{% endif %}
+  {% if msg == 'csrf' %}<div class="msg bad">الصفحة قديمة، جرّب تاني.</div>{% endif %}
+
+  <div class="card">
+    <div class="bal">
+      <div>
+        <b>{{ st.points }}</b>
+        <span>نقطة = {{ st.egp }} جنيه</span>
+      </div>
+      <div style="text-align:left">
+        <span>سعر الصرف</span>
+        <span style="color:var(--accent);font-weight:800">{{ st.per }} نقطة = 10 جنيه</span>
+      </div>
+    </div>
+    <p class="hint">أقل مبلغ للسحب {{ st.min }} نقطة ({{ st.min_egp }} جنيه).</p>
+  </div>
+
+  {% if st.pending %}
+  <div class="card" style="border-color:rgba(201,242,77,.3)">
+    <div style="font-weight:800;margin-bottom:6px">طلبك المفتوح</div>
+    <div class="row"><span>المبلغ</span><b>{{ st.pending.points }} نقطة = {{ st.pending_egp }} جنيه</b></div>
+    <div class="row"><span>الطريقة</span><b>{{ st.pending_method }}</b></div>
+    <div class="row"><span>المحفظة</span><b class="ltr">{{ st.pending.wallet }}</b></div>
+    <div class="row"><span>الحالة</span><span class="tag pending">مستني التحويل</span></div>
+  </div>
+  {% else %}
+  <div class="card">
+    <div style="font-weight:800">طلب سحب جديد</div>
+    <form method="post" action="/withdraw">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="method">طريقة التحويل</label>
+      <select id="method" name="method">
+        {% for key, name in methods %}<option value="{{ key }}">{{ name }}</option>{% endfor %}
+      </select>
+      <label for="wallet">رقم المحفظة أو حساب إنستاباي</label>
+      <input id="wallet" name="wallet" type="text" inputmode="text" autocomplete="off"
+             placeholder="01012345678" maxlength="40" required>
+      <label for="points">عدد النقاط اللي عايز تسحبها</label>
+      <input id="points" name="points" type="number" min="{{ st.min }}" max="{{ st.points }}" step="10"
+             value="{{ st.min if st.points >= st.min else '' }}" required>
+      <p class="hint" id="eq">المبلغ بالجنيه: —</p>
+      <button class="btn" type="submit" {% if st.points < st.min %}disabled{% endif %}>
+        {% if st.points < st.min %}نقاطك مش كفاية للسحب{% else %}ابعت طلب السحب{% endif %}
+      </button>
+    </form>
+    <p class="hint">التحويل بيتم بإيدنا على المحفظة اللي تكتبها، وممكن ياخد لحد 48 ساعة. لو الطلب اترفض النقاط بترجع لحسابك.</p>
+  </div>
+  {% endif %}
+
+  {% if st.history %}
+  <div class="card">
+    <div style="font-weight:800;margin-bottom:6px">طلباتك</div>
+    {% for h in st.history %}
+    <div class="row">
+      <div>
+        <div><b>{{ h.points }} نقطة</b> · {{ h.egp_h }} جنيه</div>
+        <div style="color:var(--muted);font-size:12px">{{ h.method_name }} · <span class="ltr">{{ h.wallet }}</span> · {{ h.when }}</div>
+      </div>
+      <span class="tag {{ h.status }}">
+        {% if h.status == 'pending' %}مستني{% elif h.status == 'paid' %}اتحوّل{% else %}مرفوض{% endif %}
+      </span>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <p class="foot">النقاط بتتجمع من دعوة أصحابك. الحسابات الوهمية بتترفض وممكن تتقفل.</p>
+</div>
+<script>
+(function(){
+  var p = document.getElementById('points');
+  var out = document.getElementById('eq');
+  var per = {{ st.per }};
+  if (!p || !out) return;
+  function upd(){
+    var v = parseInt(p.value || '0', 10);
+    out.textContent = v > 0 ? ('المبلغ بالجنيه: ' + (Math.round(v * 1000 / per) / 100)) : 'المبلغ بالجنيه: —';
+  }
+  p.addEventListener('input', upd); upd();
+})();
+</script>
+{% include "_whatsapp.html" %}
+</body>
+</html>

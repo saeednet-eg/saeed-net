@@ -120,6 +120,10 @@ def init():
     run(f"CREATE TABLE IF NOT EXISTS unlocks ("
         f"id {idcol}, user_id INTEGER NOT NULL, theme_id TEXT NOT NULL, "
         f"created_at TEXT NOT NULL)")
+    run(f"CREATE TABLE IF NOT EXISTS withdrawals ("
+        f"id {idcol}, user_id INTEGER NOT NULL, points INTEGER NOT NULL, "
+        f"egp REAL NOT NULL, method TEXT NOT NULL, wallet TEXT NOT NULL, "
+        f"status TEXT NOT NULL, created_at TEXT NOT NULL, decided_at TEXT, note TEXT)")
 
 
 # --------------------------------------------------------------------------- #
@@ -260,6 +264,10 @@ def delete_user(user_id):
         run("DELETE FROM unlocks WHERE user_id = %s", (user_id,))
     except Exception:  # noqa: BLE001
         pass
+    try:
+        run("DELETE FROM withdrawals WHERE user_id = %s", (user_id,))
+    except Exception:  # noqa: BLE001
+        pass
     run("DELETE FROM users WHERE id = %s", (user_id,))
 
 
@@ -376,6 +384,113 @@ def unlock_theme(user_id, theme_id, price):
 def set_active_theme(user_id, theme_id):
     run("UPDATE users SET active_theme = %s WHERE id = %s",
         ((theme_id or "").strip(), user_id))
+
+
+# --------------------------------------------------------------------------- #
+# cash withdrawals
+# --------------------------------------------------------------------------- #
+WITHDRAW_STATUSES = ("pending", "paid", "rejected")
+
+
+def points_per_10egp():
+    """How many points make 10 EGP. 100 by default, so 10 points = 1 EGP."""
+    try:
+        return max(1, int(get_setting("points_per_10egp", "100") or 100))
+    except (TypeError, ValueError):
+        return 100
+
+
+def min_withdraw_points():
+    try:
+        return max(0, int(get_setting("min_withdraw_points", "500") or 500))
+    except (TypeError, ValueError):
+        return 500
+
+
+def points_to_egp(points):
+    return round(float(points) * 10.0 / float(points_per_10egp()), 2)
+
+
+def egp_to_points(egp):
+    return int(round(float(egp) * float(points_per_10egp()) / 10.0))
+
+
+def pending_withdrawal(user_id):
+    return run("SELECT * FROM withdrawals WHERE user_id = %s AND status = 'pending' "
+               "ORDER BY id DESC LIMIT 1", (user_id,), fetch="one")
+
+
+def withdrawals_for(user_id, limit=20):
+    return run("SELECT id, points, egp, method, wallet, status, created_at, decided_at, note "
+               "FROM withdrawals WHERE user_id = %s ORDER BY id DESC LIMIT %s",
+               (user_id, limit), fetch="all")
+
+
+def list_withdrawals(status="pending", limit=200):
+    base = ("SELECT w.id, w.user_id, w.points, w.egp, w.method, w.wallet, w.status, "
+            "w.created_at, w.decided_at, w.note, u.username "
+            "FROM withdrawals w LEFT JOIN users u ON u.id = w.user_id ")
+    if status and status != "all":
+        return run(base + "WHERE w.status = %s ORDER BY w.id ASC LIMIT %s",
+                   (status, limit), fetch="all")
+    return run(base + "ORDER BY w.id DESC LIMIT %s", (limit,), fetch="all")
+
+
+def withdrawal_counts():
+    rows = run("SELECT status, COUNT(*) AS n, COALESCE(SUM(egp),0) AS total "
+               "FROM withdrawals GROUP BY status", fetch="all") or []
+    out = {"pending": 0, "paid": 0, "rejected": 0,
+           "pending_egp": 0.0, "paid_egp": 0.0}
+    for r in rows:
+        st = r.get("status")
+        if st in ("pending", "paid", "rejected"):
+            out[st] = int(r.get("n") or 0)
+            if st == "pending":
+                out["pending_egp"] = float(r.get("total") or 0)
+            if st == "paid":
+                out["paid_egp"] = float(r.get("total") or 0)
+    return out
+
+
+def request_withdrawal(user_id, points, method, wallet, min_points=None):
+    """Hold the points and open one request. Returns (ok, reason, row_or_balance)."""
+    points = int(points or 0)
+    min_points = min_withdraw_points() if min_points is None else int(min_points)
+    if points < min_points:
+        return False, "min", 0
+    row = run("SELECT COALESCE(points,0) AS points FROM users WHERE id = %s",
+              (user_id,), fetch="one") or {}
+    have = int(row.get("points") or 0)
+    if points > have:
+        return False, "short", have
+    if pending_withdrawal(user_id):
+        return False, "pending", have
+    egp = points_to_egp(points)
+    run("UPDATE users SET points = COALESCE(points,0) - %s WHERE id = %s", (points, user_id))
+    run("INSERT INTO withdrawals (user_id, points, egp, method, wallet, status, created_at) "
+        "VALUES (%s, %s, %s, %s, %s, 'pending', %s)",
+        (user_id, points, egp, method, wallet, now()))
+    left = run("SELECT COALESCE(points,0) AS points FROM users WHERE id = %s",
+               (user_id,), fetch="one") or {}
+    return True, "ok", int(left.get("points") or 0)
+
+
+def decide_withdrawal(wid, action, note=""):
+    """Owner marks a pending request paid or rejected. Rejected points go back."""
+    row = run("SELECT * FROM withdrawals WHERE id = %s", (wid,), fetch="one")
+    if not row or row.get("status") != "pending":
+        return False, "not_pending"
+    if action == "pay":
+        run("UPDATE withdrawals SET status = 'paid', decided_at = %s, note = %s WHERE id = %s",
+            (now(), (note or "")[:200], wid))
+        return True, "paid"
+    if action == "reject":
+        run("UPDATE withdrawals SET status = 'rejected', decided_at = %s, note = %s WHERE id = %s",
+            (now(), (note or "")[:200], wid))
+        run("UPDATE users SET points = COALESCE(points,0) + %s WHERE id = %s",
+            (int(row.get("points") or 0), row.get("user_id")))
+        return True, "rejected"
+    return False, "unknown",
 
 
 def stats():

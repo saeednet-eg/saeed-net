@@ -113,6 +113,7 @@
     {% endif %}
     <a class="navlink" href="/files">ملفاتي</a>
     <a class="navlink" href="/store">المتجر</a>
+    <a class="navlink" href="/withdraw">سحب</a>
     <a class="navlink" href="/account">حسابي</a>
     <form method="post" action="/logout" style="margin:0">
       <input type="hidden" name="csrf" value="{{ csrf or '' }}">
@@ -498,5 +499,6 @@ loadJobs(); setInterval(loadJobs, 4000);
 </script>
 <script>window.SUPPORT_EMAIL = "{{ SUPPORT_EMAIL }}";</script>
 <script src="/static/support.js" defer></script>
+{% include "_whatsapp.html" %}
 </body>
 </html>

@@ -96,16 +96,26 @@
   </div>
 
   <div class="card">
-    <h2>الدعوات والنقاط</h2>
+    <h2>الدعوات والنقاط والفلوس</h2>
     <form method="post" action="/admin/settings">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="signups" value="{{ signups }}">
       <input type="hidden" name="max_quality" value="{{ max_quality }}">
       <label for="invite_points">نقاط لكل حد يسجل بكود دعوة</label>
       <input id="invite_points" name="invite_points" type="number" min="0" max="1000" value="{{ invite_points }}">
+      <label for="points_per_10egp">كام نقطة = 10 جنيه</label>
+      <input id="points_per_10egp" name="points_per_10egp" type="number" min="1" max="100000" value="{{ points_per_10egp }}">
+      <label for="min_withdraw_points">أقل مبلغ للسحب (نقاط)</label>
+      <input id="min_withdraw_points" name="min_withdraw_points" type="number" min="0" max="1000000" value="{{ min_withdraw }}">
       <button class="btn" type="submit">حفظ النقاط</button>
     </form>
-    <p class="meta" style="margin-top:10px">أشكال المتجر أسعارها ثابتة في الكود (من 20 لـ 50 نقطة). النقاط مش بتتصرف غير في المتجر.</p>
+    <p class="meta" style="margin-top:10px">أشكال المتجر أسعارها ثابتة في الكود (من 20 لـ 50 نقطة).</p>
+  </div>
+
+  <div class="card">
+    <h2>طلبات السحب ({{ stats.pending }})</h2>
+    <div class="meta">مستحق تحويله: <b>{{ '%g' % stats.pending_egp }} جنيه</b> · اتحوّل قبل كده: {{ '%g' % stats.paid_egp }} جنيه</div>
+    <a class="btn" href="/admin/withdrawals" style="text-decoration:none">افتح طلبات السحب</a>
   </div>
 
   <div class="card">
