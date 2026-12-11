@@ -682,6 +682,16 @@ def apk_download():
                                as_attachment=True, download_name=APK_NAME)
 
 
+PDFZIP_NAME = "NzilhaPDF-1.0.0-win64.zip"
+
+
+@app.get("/download/" + PDFZIP_NAME)
+def pdfzip_download():
+    return send_from_directory(str(Path(app.static_folder) / "app"), PDFZIP_NAME,
+                               mimetype="application/zip",
+                               as_attachment=True, download_name=PDFZIP_NAME)
+
+
 @app.get("/privacy")
 def privacy_page():
     return render_template("privacy.html", app_name=APP_NAME)
