@@ -164,6 +164,58 @@ def arabic_error(text):
     return "مش عارف أحمّل اللينك ده. اتأكد إنه شغال وبيفتح في المتصفح، وجرّب تاني."
 
 
+def human_size(num):
+    """Bytes as a short label: 24.6 MB, 780 KB, or a dash when unknown."""
+    try:
+        num = float(num or 0)
+    except (TypeError, ValueError):
+        return "—"
+    if num <= 0:
+        return "—"
+    mb = num / (1024 * 1024)
+    if mb >= 100:
+        return f"{mb:.0f} MB"
+    if mb >= 1:
+        return f"{mb:.1f} MB"
+    return f"{num / 1024:.0f} KB"
+
+
+def fmt_size(f):
+    """Byte size of one format, falling back to bitrate x duration."""
+    size = f.get("filesize") or f.get("filesize_approx") or 0
+    if not size:
+        tbr = f.get("tbr") or 0
+        dur = f.get("duration") or 0
+        try:
+            if tbr and dur:
+                size = int(float(tbr) * 1000 / 8 * float(dur))
+        except (TypeError, ValueError):
+            size = 0
+    try:
+        return int(size or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def size_text_for(formats, height, best_audio_size, duration):
+    """Size label for the file a given video height will produce."""
+    cands = [f for f in formats
+             if f.get("height") and int(f["height"]) == int(height)
+             and f.get("vcodec") not in (None, "none")]
+    if not cands:
+        return "—", False
+    progressive = [f for f in cands if f.get("acodec") not in (None, "none")]
+    if progressive:
+        best = max(progressive, key=lambda f: f.get("tbr") or 0)
+        return human_size(fmt_size(best)), not bool(best.get("filesize"))
+    best = max(cands, key=lambda f: f.get("tbr") or 0)
+    size = fmt_size(best)
+    approx = not bool(best.get("filesize"))
+    if size and best_audio_size:
+        size += best_audio_size
+    return human_size(size), approx
+
+
 def human_time(seconds):
     try:
         seconds = int(seconds or 0)
@@ -366,25 +418,47 @@ def api_info():
             return jsonify({"ok": False, "error": "اللينك ده قائمة تشغيل فاضية."}), 200
         info = entries[0]
 
+    formats = info.get("formats") or []
+    duration = info.get("duration") or 0
+
     heights = set()
     has_audio = False
-    for f in info.get("formats") or []:
+    for f in formats:
         if f.get("vcodec") not in (None, "none") and f.get("height"):
             heights.add(int(f["height"]))
         if f.get("acodec") not in (None, "none"):
             has_audio = True
 
+    # best audio-only stream, used when a video has to be merged with sound
+    audio_only = [f for f in formats if f.get("vcodec") in (None, "none")
+                  and f.get("acodec") not in (None, "none")]
+    best_audio_size = max([fmt_size(f) for f in audio_only] or [0])
+
     qualities = []
     if heights:
         top = max(heights)
-        qualities.append({"key": "0", "label": f"أفضل جودة ({top}p)"})
+        top_txt, top_approx = size_text_for(formats, top, best_audio_size, duration)
+        qualities.append({"key": "0", "label": f"أفضل جودة ({top}p)",
+                          "size": top_txt, "approx": top_approx})
         for h in (1080, 720, 480, 360):
             if top >= h:
-                qualities.append({"key": str(h), "label": f"{h}p"})
+                txt, approx = size_text_for(formats, h, best_audio_size, duration)
+                qualities.append({"key": str(h), "label": f"{h}p",
+                                  "size": txt, "approx": approx})
     if has_audio:
-        qualities.append({"key": "audio", "label": "صوت MP3"})
+        mp3 = 0
+        try:
+            mp3 = int(float(duration) * 192000 / 8) if duration else 0
+        except (TypeError, ValueError):
+            mp3 = 0
+        qualities.append({"key": "audio", "label": "صوت MP3",
+                          "size": human_size(mp3) if mp3 else "—",
+                          "approx": bool(mp3)})
     if not qualities:
-        qualities = [{"key": "0", "label": "أفضل جودة"}]
+        best = max(formats, key=lambda f: fmt_size(f)) if formats else None
+        qualities = [{"key": "0", "label": "أفضل جودة",
+                      "size": human_size(fmt_size(best)) if best else "—",
+                      "approx": bool(best and not best.get("filesize"))}]
 
     return jsonify({
         "ok": True,

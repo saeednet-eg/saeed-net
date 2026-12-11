@@ -255,10 +255,13 @@ async function getInfo() {
     srcEl.textContent = [d.uploader, d.extractor].filter(Boolean).join(" • ");
 
     qualitiesEl.innerHTML = "";
-    (d.qualities || [{ key: "0", label: "أفضل جودة" }]).forEach((q) => {
+    (d.qualities || [{ key: "0", label: "أفضل جودة", size: "—" }]).forEach((q) => {
       const b = document.createElement("button");
       b.className = "chip" + (q.key === state.quality ? " on" : "");
-      b.textContent = q.label;
+      const sizeTxt = q.size && q.size !== "—"
+        ? (q.approx ? "~" : "") + q.size
+        : "—";
+      b.textContent = q.label + " · " + sizeTxt;
       b.onclick = () => {
         state.quality = q.key;
         [...qualitiesEl.children].forEach((c) => c.classList.remove("on"));
