@@ -2775,7 +2775,8 @@ def pro_page():
     if not user:
         return redirect("/login")
     full = store.user_by_id(user["id"]) or {}
-    active = store.plan_active(full)
+    owner = is_admin_user(full)
+    active = store.plan_active(full) or owner
     pending = False
     try:
         pending = bool(store.run("SELECT id FROM pro_requests WHERE user_id = %s AND status = 'pending'",
@@ -2784,7 +2785,8 @@ def pro_page():
         pending = False
     t = csrf_token()
     return csrf_page(render_template("pro.html", app_name=APP_NAME, me=full, active=active,
-                                     pending=pending, until=(full.get("plan_until") or ""),
+                                     owner=owner, pending=pending,
+                                     until=(full.get("plan_until") or ""),
                                      price=PRO_PRICE, csrf=t), t)
 
 

@@ -44,7 +44,9 @@
     <a class="sub" href="/account" style="text-decoration:none;color:#9a9a9a">حسابي</a>
   </header>
 
-  {% if active %}
+  {% if owner %}
+  <div class="ok">Pro مفتوح لك كمالك — من غير طلب ولا تحويل ولا نقاط.</div>
+  {% elif active %}
   <div class="ok">إنت مشترك في Pro لحد {{ until }}. كل الأشكال مفتوحة لك ببلاش في الفترة دي.</div>
   {% endif %}
   {% if pending %}
