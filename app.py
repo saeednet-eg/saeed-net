@@ -901,15 +901,31 @@ def seconds_of(stamp):
     return parts[0] * 3600 + parts[1] * 60 + parts[2]
 
 
-def make_audio_sticker(src, start="", end="", title=""):
-    """Cut a short piece and hand it back as an Ogg/Opus voice note.
+def has_audio_stream(path):
+    ff = shutil.which("ffprobe")
+    if not ff:
+        return True
+    try:
+        proc = subprocess.run([ff, "-v", "error", "-select_streams", "a",
+                               "-show_entries", "stream=index", "-of", "csv=p=0", str(path)],
+                              capture_output=True, text=True, timeout=60)
+        return bool((proc.stdout or "").strip())
+    except Exception:  # noqa: BLE001
+        return True
 
-    WhatsApp plays .ogg/opus as a voice note, so the audio is re-encoded once
-    here instead of shipping a .mp3 the phone will not treat as a note.
+
+def make_audio_sticker(src, start="", end="", title=""):
+    """Cut a short piece and hand it back as an Ogg voice note.
+
+    WhatsApp treats an Ogg/Opus file as a voice note, so the piece is encoded
+    once here. Returns (path, reason): reason is "noaudio" when the video has no
+    sound at all, "fail" for anything else.
     """
     ff = shutil.which("ffmpeg")
     if not ff:
-        return ""
+        return "", "fail"
+    if not has_audio_stream(src):
+        return "", "noaudio"
     s0 = seconds_of(start) or 0
     s1 = seconds_of(end)
     if s1 is None or s1 <= s0:
@@ -918,57 +934,21 @@ def make_audio_sticker(src, start="", end="", title=""):
         s1 = s0 + STICKER_MAX_SECONDS
     name = safe_name(title, "ستيكر") + ".ogg"
     out = Path(src).with_name(name)
-    cmd = [ff, "-y", "-ss", str(s0), "-t", str(s1 - s0), "-i", str(src),
-           "-vn", "-c:a", "libopus", "-b:a", "64k", "-ar", "48000", "-ac", "1",
-           str(out)]
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-        if proc.returncode != 0 or not out.is_file() or out.stat().st_size == 0:
-            app.logger.warning("sticker failed: %s", (proc.stderr or "")[-300:])
-            return ""
-        return str(out)
-    except Exception as exc:  # noqa: BLE001
-        app.logger.warning("sticker failed: %s", exc)
-        return ""
-
-
-def build_download_cmd(url, quality, outdir, playlist=False, subs=False, start="", end=""):
-    cmd = ytdlp_cmd() + base_args()
-    if playlist:
-        # the whole list in one go: one folder per playlist, numbered files inside
-        cmd += ["--yes-playlist", "--playlist-end", str(PLAYLIST_MAX),
-                "--ignore-errors", "--max-filesize", "500M"]
-        cmd += ["-o", str(Path(outdir) / "%(playlist_title,playlist_id).80B" /
-                          "%(playlist_index)03d - %(title).100B.%(ext)s")]
-    else:
-        cmd += ["-o", str(Path(outdir) / "%(title).120B.%(ext)s")]
-    cmd += ["--progress-template", PROGRESS_TPL]
-
-    if quality == "audio":
-        cmd += ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"]
-    else:
+    # libopus first; some ffmpeg builds ship only the experimental "opus" encoder
+    for encoder in ("libopus", "opus", "libvorbis"):
+        cmd = [ff, "-y", "-ss", str(s0), "-t", str(s1 - s0), "-i", str(src),
+               "-vn", "-c:a", encoder]
+        if encoder != "libvorbis":
+            cmd += ["-b:a", "64k", "-ar", "48000", "-ac", "1"]
+        cmd.append(str(out))
         try:
-            height = int(quality)
-        except (TypeError, ValueError):
-            height = 0
-        if height > 0:
-            fmt = (
-                f"bv*[height<={height}][ext=mp4]+ba[ext=m4a]"
-                f"/bv*[height<={height}]+ba"
-                f"/b[height<={height}]/b"
-            )
-        else:
-            fmt = "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b"
-        cmd += ["-f", fmt, "--merge-output-format", "mp4"]
-
-    if subs:
-        cmd += ["--write-subs", "--write-auto-subs", "--sub-langs", "ar.*,en.*,ar,en",
-                "--embed-subs", "--convert-subs", "srt"]
-    if start and end and TIME_RE.match(start) and TIME_RE.match(end):
-        cmd += ["--download-sections", "*%s-%s" % (start, end)]
-
-    cmd.append(url)
-    return cmd
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            if proc.returncode == 0 and out.is_file() and out.stat().st_size > 0:
+                return str(out), ""
+            app.logger.warning("sticker %s failed: %s", encoder, (proc.stderr or "")[-200:])
+        except Exception as exc:  # noqa: BLE001
+            app.logger.warning("sticker %s failed: %s", encoder, exc)
+    return "", "fail"
 
 
 def shrink_video(src, height=720, crf=30):
@@ -1132,11 +1112,13 @@ def run_job(job_id):
 
             out = max(files, key=lambda p: p.stat().st_size)
             if job.get("quality") == "sticker":
-                ogg = make_audio_sticker(out, job.get("start") or "", job.get("end") or "",
-                                         job.get("title") or "")
+                ogg, why = make_audio_sticker(out, job.get("start") or "",
+                                              job.get("end") or "", job.get("title") or "")
                 if not ogg:
                     job["status"] = "error"
-                    job["error"] = "مش عارف أحوّل المقطع لستيكر صوتي. جرّب فيديو تاني."
+                    job["error"] = ("الفيديو ده مفيهوش صوت أصلاً، فمفيش ستيكر يطلع منه."
+                                    if why == "noaudio"
+                                    else "مش عارف أحوّل المقطع لستيكر صوتي. جرّب فيديو تاني.")
                     return
                 out = Path(ogg)
             if job.get("compress") and out.suffix.lower() in (".mp4", ".mkv", ".webm", ".mov"):
