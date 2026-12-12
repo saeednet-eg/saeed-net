@@ -1007,7 +1007,7 @@ def user_by_handle(handle):
                "WHERE LOWER(handle) = LOWER(%s) LIMIT 1", (h,), fetch="one")
 
 
-def handle_state(name):
+def handle_state(name, user_id=0):
     """Why a handle can or cannot be used: 'ok', 'taken', 'name_taken', 'reserved'."""
     h = (name or "").strip().lstrip("@").lower()
     if not h:
@@ -1016,7 +1016,8 @@ def handle_state(name):
         return "reserved"
     if run("SELECT id FROM users WHERE LOWER(handle) = %s LIMIT 1", (h,), fetch="one"):
         return "taken"
-    if run("SELECT id FROM users WHERE LOWER(username) = %s LIMIT 1", (h,), fetch="one"):
+    other = run("SELECT id FROM users WHERE LOWER(username) = %s LIMIT 1", (h,), fetch="one")
+    if other and int(other.get("id") or 0) != int(user_id or 0):
         return "name_taken"
     return "ok"
 
@@ -1038,7 +1039,7 @@ def set_handle(user_id, handle):
               (int(user_id),), fetch="one") or {}
     if (row.get("handle") or "").strip():
         return "once"
-    why = handle_state(h)
+    why = handle_state(h, user_id)
     if why != "ok":
         return why
     try:
