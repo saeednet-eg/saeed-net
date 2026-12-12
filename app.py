@@ -901,6 +901,48 @@ def seconds_of(stamp):
     return parts[0] * 3600 + parts[1] * 60 + parts[2]
 
 
+def build_download_cmd(url, quality, outdir, playlist=False, subs=False, start="", end=""):
+    cmd = ytdlp_cmd() + base_args()
+    if playlist:
+        # the whole list in one go: one folder per playlist, numbered files inside
+        cmd += ["--yes-playlist", "--playlist-end", str(PLAYLIST_MAX),
+                "--ignore-errors", "--max-filesize", "500M"]
+        cmd += ["-o", str(Path(outdir) / "%(playlist_title,playlist_id).80B" /
+                          "%(playlist_index)03d - %(title).100B.%(ext)s")]
+    else:
+        cmd += ["-o", str(Path(outdir) / "%(title).120B.%(ext)s")]
+    cmd += ["--progress-template", PROGRESS_TPL]
+
+    if quality == "sticker":
+        # only the sound matters, so do not pull the video down at all
+        cmd += ["-f", "ba/b"]
+    elif quality == "audio":
+        cmd += ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"]
+    else:
+        try:
+            height = int(quality)
+        except (TypeError, ValueError):
+            height = 0
+        if height > 0:
+            fmt = (
+                f"bv*[height<={height}][ext=mp4]+ba[ext=m4a]"
+                f"/bv*[height<={height}]+ba"
+                f"/b[height<={height}]/b"
+            )
+        else:
+            fmt = "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b"
+        cmd += ["-f", fmt, "--merge-output-format", "mp4"]
+
+    if subs:
+        cmd += ["--write-subs", "--write-auto-subs", "--sub-langs", "ar.*,en.*,ar,en",
+                "--embed-subs", "--convert-subs", "srt"]
+    if start and end and TIME_RE.match(start) and TIME_RE.match(end):
+        cmd += ["--download-sections", "*%s-%s" % (start, end)]
+
+    cmd.append(url)
+    return cmd
+
+
 def has_audio_stream(path):
     ff = shutil.which("ffprobe")
     if not ff:
