@@ -2680,13 +2680,20 @@ def wheel_slices(prizes):
             fill = "#2b2a12"
         else:
             fill = tones[i % 2]
-        rot = mid + 90.0
-        # keep the text upright: slices on the left half get flipped 180
-        upright = ((rot % 360.0) + 360.0) % 360.0
-        if 90 < upright < 270:
-            rot += 180.0
+        # Two placements per slice (near edge and far edge); take the one whose
+        # rotation keeps the word upright, so no label ever reads upside down.
+        def norm(deg):
+            deg = ((deg + 180.0) % 360.0) - 180.0
+            return deg
+
+        top_rot = norm(mid + 90.0)
+        bot_rot = norm(mid - 90.0)
+        if abs(top_rot) <= 90.0:
+            ty, rot = 26.0, top_rot
+        else:
+            ty, rot = 174.0, bot_rot
         out.append({"d": d, "fill": fill, "label": p["label"], "short": short,
-                    "rot": rot, "idx": i})
+                    "rot": rot, "ty": ty, "idx": i})
     return out
 
 

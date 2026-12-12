@@ -57,7 +57,7 @@
         <svg viewBox="0 0 200 200" aria-hidden="true">
           {% for sl in slices %}
           <path class="slice" data-i="{{ sl.idx }}" d="{{ sl.d }}" fill="{{ sl.fill }}" stroke="#000" stroke-width="0.8"/>
-          <text x="100" y="26" transform="rotate({{ '%.1f' % sl.rot }} 100 100)" text-anchor="middle"
+          <text x="100" y="{{ '%.0f' % sl.ty }}" transform="rotate({{ '%.1f' % sl.rot }} 100 100)" text-anchor="middle"
                 font-size="8.6" font-weight="700" fill="#eaeaea" style="font-family:inherit">{{ sl.short }}</text>
           {% endfor %}
         </svg>
