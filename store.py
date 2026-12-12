@@ -155,6 +155,8 @@ def init():
     run(f"CREATE TABLE IF NOT EXISTS password_resets ("
         f"id {idcol}, user_id INTEGER NOT NULL, phone TEXT, created_at TEXT NOT NULL, "
         "status TEXT NOT NULL, token TEXT, token_expires_at TEXT, used_at TEXT)")
+    run(f"CREATE TABLE IF NOT EXISTS reset_ips ("
+        f"id {idcol}, ip TEXT, created_at TEXT NOT NULL)")
     run(f"CREATE TABLE IF NOT EXISTS otp_codes ("
         f"id {idcol}, phone TEXT NOT NULL, code_hash TEXT NOT NULL, "
         f"expires_at TEXT NOT NULL, attempts INTEGER DEFAULT 0, "
@@ -1195,9 +1197,17 @@ def user_by_phone(phone):
 
 
 def create_reset_request(user_id, phone):
+    """Open a request and return its id."""
     run("INSERT INTO password_resets (user_id, phone, created_at, status) "
         "VALUES (%s, %s, %s, 'pending')",
         (int(user_id), str(phone or "")[:40], now()))
+    return last_reset_id(user_id)
+
+
+def last_reset_id(user_id):
+    row = run("SELECT id FROM password_resets WHERE user_id = %s "
+              "ORDER BY id DESC LIMIT 1", (int(user_id),), fetch="one") or {}
+    return int(row.get("id") or 0)
 
 
 def reset_requests(limit=200):
@@ -1250,3 +1260,21 @@ def finish_reset(request_id, user_id, password):
     run("UPDATE password_resets SET status = 'used', used_at = %s, token = NULL "
         "WHERE id = %s", (now(), int(request_id)))
     run("DELETE FROM sessions WHERE user_id = %s", (int(user_id),))
+
+
+def reset_ip_count(ip, minutes=60):
+    """How many reset attempts this address made in the window."""
+    addr = str(ip or "").strip()
+    if not addr:
+        return 0
+    since = (datetime.datetime.now(datetime.timezone.utc)
+             - datetime.timedelta(minutes=minutes)).isoformat(timespec="seconds")
+    row = run("SELECT COUNT(*) AS n FROM reset_ips WHERE ip = %s AND created_at >= %s",
+              (addr, since), fetch="one") or {}
+    return int(row.get("n") or 0)
+
+
+def reset_ip_note(ip):
+    addr = str(ip or "").strip()
+    if addr:
+        run("INSERT INTO reset_ips (ip, created_at) VALUES (%s, %s)", (addr, now()))

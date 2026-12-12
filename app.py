@@ -286,40 +286,120 @@ def api_strip():
 # forgotten password: a request goes to the owner, who hands out the link
 # --------------------------------------------------------------------------- #
 RESET_MINUTES = int(os.environ.get("RESET_LINK_MINUTES", "60") or 60)
-RESET_SAID = ("لو الرقم ده متسجل عندنا، الطلب وصل للمالك وهيوصلك لينك على نفس الرقم. "
-              "لو مش متسجل، مفيش حاجة هتحصل.")
+RESET_CODES_PER_HOUR = int(os.environ.get("RESET_CODES_PER_HOUR", "3") or 3)
+RESET_IPS_PER_HOUR = int(os.environ.get("RESET_IPS_PER_HOUR", "10") or 10)
+# one answer for both cases: whether a number has an account or not
+RESET_SAID = ("لو الرقم ده متسجل عندنا، بعتنالك كود على واتساب. اكتبه في الصفحة اللي بعدها. "
+              "ولو مش متسجل، مفيش حاجة هتحصل.")
+RESET_SAID_OWNER = ("الطلب وصل للمالك وهيوصلك لينك على نفس الرقم. لو مش متسجل، مفيش حاجة هتحصل.")
+
+
+def _forgot_page(said="", status=200, mode=""):
+    t = csrf_token()
+    return csrf_page(render_template("forgot.html", app_name=APP_NAME, csrf=t, said=said,
+                                     mode=mode or ("code" if wa_ready() else "owner")), t, status)
+
+
+def _code_page(message="", status=200):
+    t = csrf_token()
+    return csrf_page(render_template("forgot_code.html", app_name=APP_NAME, csrf=t,
+                                     message=message, wa=wa_ready()), t, status)
 
 
 @app.get("/forgot")
 def forgot_page():
-    token = csrf_token()
-    return csrf_page(render_template("forgot.html", app_name=APP_NAME, csrf=token,
-                                     said=""), token)
+    return _forgot_page()
 
 
 @app.post("/forgot")
 def forgot_post():
     if not csrf_ok():
-        token = csrf_token()
-        return csrf_page(render_template("forgot.html", app_name=APP_NAME, csrf=token,
-                                         said="الصفحة قديمة، جرّب تاني."), token, 400)
-    phone = (request.form.get("phone") or "").strip()
+        return _forgot_page("الصفحة قديمة، جرّب تاني.", 400)
+    raw = (request.form.get("phone") or "").strip()
+    ip = client_ip()
     try:
-        if ensure_db():
-            found = store.user_by_phone(phone)
-            if found:
-                store.create_reset_request(found["id"], phone)
-                try:
-                    push_to_user(found["id"], "طلب استعادة باسورد",
-                                 "في طلب استعادة باسورد على حسابك، المالك هيراجع ويرسل لك لينك.",
-                                 "/account", "reset-%s" % found["id"])
-                except Exception:  # noqa: BLE001 - the notice is a bonus
-                    pass
+        if store.reset_ip_count(ip, 60) >= RESET_IPS_PER_HOUR:
+            return _forgot_page("طلبت كتير من نفس الجهاز. استنى ساعة وجرّب تاني.", 429)
+        store.reset_ip_note(ip)
     except Exception as exc:  # noqa: BLE001
-        app.logger.warning("reset request failed: %s", exc)
-    token = csrf_token()
-    return csrf_page(render_template("forgot.html", app_name=APP_NAME, csrf=token,
-                                     said=RESET_SAID), token)
+        app.logger.warning("reset throttle failed: %s", exc)
+    phone = store.norm_phone(raw)
+    found = None
+    if len(phone) >= 9:
+        try:
+            found = store.user_by_phone(phone)
+        except Exception as exc:  # noqa: BLE001
+            app.logger.warning("reset lookup failed: %s", exc)
+
+    if wa_ready():
+        if found:
+            try:
+                if store.otp_recent_count(phone, 60) >= RESET_CODES_PER_HOUR:
+                    return _forgot_page("طلبت كود كتير للرقم ده. استنى ساعة وجرّب تاني.", 429)
+                code = "%06d" % secrets.randbelow(1000000)
+                store.otp_create(phone, code, 10)
+                sent = wa_send_code(phone, code)
+            except Exception as exc:  # noqa: BLE001
+                app.logger.warning("reset code failed: %s", exc)
+                sent = False
+            if not sent:
+                # the sender is down: fall back to the owner, and say so honestly
+                try:
+                    store.create_reset_request(found["id"], phone)
+                except Exception as exc:  # noqa: BLE001
+                    app.logger.warning("reset fallback failed: %s", exc)
+                return _forgot_page("واتساب مش راضي يبعت الكود دلوقتي، فالطلب اتحوّل للمالك "
+                                    "وهو هيبعتلك اللينك بنفسه.", 502)
+        resp = _forgot_page(RESET_SAID)
+        resp.set_cookie(PHONE_COOKIE, phone, max_age=900, httponly=True, secure=True,
+                        samesite="Lax", path="/")
+        return resp
+
+    # no WhatsApp sender on this server yet: the owner hands out the link by hand
+    if found:
+        try:
+            store.create_reset_request(found["id"], raw or phone)
+        except Exception as exc:  # noqa: BLE001
+            app.logger.warning("reset request failed: %s", exc)
+    return _forgot_page(RESET_SAID_OWNER)
+
+
+@app.get("/forgot/code")
+def forgot_code_page():
+    if not wa_ready():
+        return redirect("/forgot")
+    return _code_page()
+
+
+@app.post("/forgot/code")
+def forgot_code_post():
+    if not wa_ready():
+        return redirect("/forgot")
+    if not csrf_ok():
+        return _code_page("الصفحة قديمة، جرّب تاني.", 400)
+    phone = store.norm_phone(request.cookies.get(PHONE_COOKIE) or request.form.get("phone"))
+    code = "".join(ch for ch in (request.form.get("code") or "") if ch.isdigit())
+    if not phone or len(code) < 4:
+        return _code_page("الكود ناقص. جرّب تاني.", 400)
+    try:
+        ok = store.otp_check(phone, code)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("reset code check failed: %s", exc)
+        ok = False
+    if not ok:
+        return _code_page("الكود غلط أو خلص وقته. اطلب كود جديد.", 400)
+    user = store.user_by_phone(phone)
+    if not user:
+        return _forgot_page(RESET_SAID)
+    try:
+        rid = store.create_reset_request(user["id"], phone)
+        token, _exp = store.make_reset_token(store.last_reset_id(user["id"]), RESET_MINUTES)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("reset link after code failed: %s", exc)
+        return _code_page("حصلت مشكلة، جرّب تاني.", 500)
+    resp = redirect("/reset/" + token)
+    resp.delete_cookie(PHONE_COOKIE, path="/")
+    return resp
 
 
 @app.get("/reset/<token>")
