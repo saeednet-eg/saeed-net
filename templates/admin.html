@@ -133,6 +133,26 @@
     <a class="btn" href="/admin/posts" style="text-decoration:none">المحتوى المرفوع</a>
   </div>
 
+  <div class="card" style="border-color:{% if maint %}rgba(255,107,107,.45){% else %}var(--line){% endif %}">
+    <h2>الموقع تحت الصيانة</h2>
+    <p style="color:var(--muted);font-size:13px;margin:0 0 10px">
+      {% if maint %}
+        الموقع مقفول دلوقتي على كل الزوار، وإنت بس اللي شايفه عادي. دوس الزرار يفتحه تاني.
+      {% else %}
+        الزرار ده بيقفل الموقع على كل الزوار ويوريهم صفحة "صيانة" بسيطة. إنت هتفضل شايف الموقع عادي.
+      {% endif %}
+    </p>
+    {% if maint_msg == 'on' %}<p style="color:#ffb3b3;font-size:13px">الموقع بقى تحت الصيانة.</p>{% endif %}
+    {% if maint_msg == 'off' %}<p style="color:#d9f78a;font-size:13px">الموقع رجع شغال للكل.</p>{% endif %}
+    <form method="post" action="/admin/maintenance" style="margin:0">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="on" value="{{ '0' if maint else '1' }}">
+      <button class="mini" type="submit" style="{% if maint %}background:#c9f24d{% else %}background:#ff6b6b;color:#0a0a0a{% endif %}">
+        {{ 'افتح الموقع للكل' if maint else 'اقفل الموقع للصيانة' }}
+      </button>
+    </form>
+  </div>
+
   <div class="card">
     <h2>الحسابات ({{ users|length }})</h2>
     <form class="search" method="get" action="/admin">

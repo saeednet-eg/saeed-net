@@ -1213,6 +1213,14 @@ def decide_pro_request(rid, action, days=30):
 # --------------------------------------------------------------------------- #
 # the owner can pause any part of the site
 # --------------------------------------------------------------------------- #
+def maintenance_on():
+    return (get_setting("maintenance", "off") or "off") == "on"
+
+
+def maintenance_set(on):
+    set_setting("maintenance", "on" if on else "off")
+
+
 def section_on(name):
     return (get_setting("section_" + name, "on") or "on") == "on"
 

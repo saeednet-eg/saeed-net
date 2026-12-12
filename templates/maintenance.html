@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex">
+<title>{{ app_name }} — صيانة</title>
+<style>
+  :root{--bg:#000;--txt:#fff;--muted:#8b8b8b;--accent:#c9f24d}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);min-height:100vh;
+       font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+       display:flex;align-items:center;justify-content:center;padding:26px 20px;text-align:center}
+  .box{max-width:420px;width:100%}
+  .logo{width:64px;height:64px;border-radius:16px;margin:0 auto 18px;display:block}
+  h1{font-size:22px;margin:0 0 10px;font-weight:800}
+  p{color:var(--muted);font-size:14.5px;line-height:1.9;margin:0}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent);margin-inline-end:8px}
+</style>
+<link rel="stylesheet" href="/theme.css?v={{ theme_v }}">
+</head>
+<body>
+  <div class="box">
+    <img class="logo" src="/logo.svg" alt="{{ app_name }}">
+    <h1>بنعمل صيانة سريعة</h1>
+    <p><span class="dot"></span>{{ app_name }} واقف شوية عشان نظبّط حاجات. بنرجع حالاً — جرّب تحدّث الصفحة بعد دقيقة.</p>
+  </div>
+</body>
+</html>

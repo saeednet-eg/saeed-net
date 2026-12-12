@@ -3061,7 +3061,13 @@ def admin_home():
     maxq = store.get_setting("max_quality", "1080")
     per = store.invite_points()
     t = csrf_token()
+    maint = False
+    try:
+        maint = store.maintenance_on()
+    except Exception:  # noqa: BLE001
+        maint = False
     return csrf_page(render_template("admin.html", app_name=APP_NAME, users=users, stats=data,
+                                     maint=maint, maint_msg=(request.args.get("maint") or ""),
                                      search=search, signups=signups, max_quality=maxq,
                                      invite_points=per, csrf=t, me=g.user,
                                      min_withdraw=store.min_withdraw_points(),
@@ -3151,6 +3157,33 @@ def section_for_path(path):
     return best[0] if best else None
 
 
+MAINTENANCE_OPEN = ("/login", "/login/phone", "/login/code", "/logout", "/setup",
+                    "/healthz", "/sw.js", "/manifest.webmanifest", "/theme.css",
+                    "/static/", "/logo.svg", "/admin")
+
+
+@app.before_request
+def maintenance_guard():
+    """One switch puts the whole site behind a calm page, the owner excepted."""
+    path = request.path
+    if path.startswith("/admin") or any(path == p or path.startswith(p)
+                                        for p in MAINTENANCE_OPEN):
+        return None
+    try:
+        if not store.maintenance_on():
+            return None
+    except Exception:  # noqa: BLE001 - a settings hiccup must not take the site down
+        return None
+    user = current_user()
+    if user and user.get("is_admin"):
+        return None          # the owner keeps the whole site while it is paused
+    if path.startswith("/api/"):
+        return jsonify({"ok": False, "maintenance": True,
+                        "error": "الموقع تحت الصيانة دلوقتي. بنرجع حالاً — جرّب بعد شوية."}), 503
+    t = csrf_token()
+    return csrf_page(render_template("maintenance.html", app_name=APP_NAME, csrf=t), t, 503)
+
+
 @app.before_request
 def section_guard():
     if request.path.startswith("/admin") or request.path.startswith("/static/"):
@@ -3191,6 +3224,19 @@ def admin_sections():
     t = csrf_token()
     return csrf_page(render_template("admin_sections.html", app_name=APP_NAME, rows=rows,
                                      me=g.user, csrf=t), t)
+
+
+@app.post("/admin/maintenance")
+@admin_required
+def admin_maintenance():
+    if not csrf_ok():
+        return redirect("/admin")
+    on = request.form.get("on") == "1"
+    try:
+        store.maintenance_set(on)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("maintenance switch failed: %s", exc)
+    return redirect("/admin?maint=" + ("on" if on else "off"))
 
 
 @app.post("/admin/sections")
