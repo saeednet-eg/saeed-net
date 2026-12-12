@@ -2075,7 +2075,7 @@ def admin_withdrawal_action():
 # android package + store pages
 # --------------------------------------------------------------------------- #
 WIN_VERSION = os.environ.get("WIN_VERSION", "1.0.0").strip()
-WIN_SIZE = os.environ.get("WIN_SIZE", "48 MB").strip()
+WIN_SIZE = os.environ.get("WIN_SIZE", "51.4 MB").strip()
 WIN_REPO = "saeednet-eg/saeed-net"
 WIN_RELEASE = "https://github.com/%s/releases/tag/v%s" % (WIN_REPO, WIN_VERSION)
 WIN_URL = os.environ.get("WIN_URL",
