@@ -880,7 +880,8 @@ function stSay(msg) {
 async function startSticker() {
   stSay("");
   const link = (stUrl && stUrl.value || "").trim();
-  if (!looksLikeLink(link)) { stSay("حط لينك فيديو صح الأول."); return; }
+  if (!link) { stSay("حط لينك الفيديو الأول."); return; }
+  if (!/^https?:\/\/\S+$/i.test(link)) { stSay("اللينك مش مظبوط، لازم يبدأ بـ http."); return; }
   setBusy(stBtn, true, "بجهّز الستيكر…");
   try {
     const d = await post("/api/sticker", {
