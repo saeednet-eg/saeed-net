@@ -2282,6 +2282,74 @@ def apk_page():
                            win_url=WIN_URL, win_release=WIN_RELEASE)
 
 
+APP_VERSION_DEFAULTS = {
+    "app_version_code": APK_CODE,
+    "app_version_name": APK_VERSION,
+    "app_changelog": "تحسينات في السرعة وإصلاحات صغيرة.",
+    "app_forced": "1",
+}
+
+
+def app_version_info():
+    """What the app should compare itself against. Settings win, defaults stand in."""
+    out = {}
+    for key, default in APP_VERSION_DEFAULTS.items():
+        try:
+            out[key] = store.get_setting(key, default) or default
+        except Exception:  # noqa: BLE001
+            out[key] = default
+    try:
+        code = int(str(out["app_version_code"]).strip() or APK_CODE)
+    except ValueError:
+        code = int(APK_CODE)
+    return {
+        "code": code,
+        "name": str(out["app_version_name"]),
+        "changelog": str(out["app_changelog"]),
+        "forced": str(out["app_forced"]).strip() != "0",
+        "apk_url": request.host_url.rstrip("/") + "/download/" + APK_NAME,
+    }
+
+
+@app.get("/api/version")
+def api_version():
+    """Read-only, no login: the app's update check must never need an account."""
+    info = app_version_info()
+    resp = jsonify(info)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/admin/version")
+@admin_required
+def admin_version():
+    info = app_version_info()
+    t = csrf_token()
+    return csrf_page(render_template("admin_version.html", app_name=APP_NAME, info=info,
+                                     me=g.user, csrf=t), t)
+
+
+@app.post("/admin/version")
+@admin_required
+def admin_version_save():
+    if not csrf_ok():
+        return redirect("/admin/version")
+    pairs = (
+        ("app_version_code", (request.form.get("code") or "").strip()),
+        ("app_version_name", (request.form.get("name") or "").strip()),
+        ("app_changelog", (request.form.get("changelog") or "").strip()[:300]),
+        ("app_forced", "1" if request.form.get("forced") == "1" else "0"),
+    )
+    for key, value in pairs:
+        if not value:
+            continue
+        try:
+            store.set_setting(key, value)
+        except Exception as exc:  # noqa: BLE001
+            app.logger.warning("version save failed: %s", exc)
+    return redirect("/admin/version?saved=1")
+
+
 @app.get("/download/" + APK_NAME)
 def apk_download():
     return send_from_directory(str(Path(app.static_folder) / "app"), APK_NAME,

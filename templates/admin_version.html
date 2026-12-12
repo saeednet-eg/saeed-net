@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{ app_name }} — تحديث التطبيق</title>
+<style>
+  :root{--bg:#000;--card:#0a0a0a;--card2:#111;--line:#171717;--txt:#fff;--muted:#8b8b8b;--dim:#6f6f6f;--accent:#c9f24d}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);min-height:100vh;
+       font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+       font-size:15.5px;line-height:1.7;padding:18px 14px 40px;display:flex;flex-direction:column;align-items:center}
+  .wrap{width:100%;max-width:560px}
+  header{display:flex;align-items:center;gap:10px;margin:6px 0 16px}
+  .logo{width:38px;height:38px;border-radius:10px;display:block}
+  h1{font-size:19px;margin:0;font-weight:800}
+  .sub{color:var(--muted);font-size:12.5px;margin:2px 0 0}
+  a.back{font-size:13px;color:#9a9a9a;text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:7px 12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+  label{display:block;color:var(--muted);font-size:12.5px;margin:10px 0 4px}
+  input[type=text],input[type=number],textarea{width:100%;padding:11px;border-radius:11px;border:1px solid var(--line);
+       background:var(--card2);color:#fff;font-family:inherit;font-size:14px}
+  textarea{min-height:70px;resize:vertical}
+  .btn{display:block;width:100%;margin-top:14px;padding:13px;border-radius:12px;border:none;background:var(--accent);
+       color:#0a0a0a;font-weight:800;font-size:15px;font-family:inherit;cursor:pointer}
+  .meta{color:var(--muted);font-size:12.5px}
+  .ok{margin-top:10px;padding:10px 12px;border-radius:11px;font-size:13px;border:1px solid rgba(201,242,77,.35);
+      background:rgba(201,242,77,.08);color:#d9f78a}
+  .row{display:flex;align-items:center;gap:10px;padding:8px 0}
+  code{background:#111;border:1px solid var(--line);border-radius:8px;padding:2px 6px;direction:ltr;display:inline-block}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/logo.svg" alt="{{ app_name }}">
+    <div style="flex:1">
+      <h1>تحديث التطبيق</h1>
+      <p class="sub">الأبلكيشن بيقارن نفسه بالأرقام دي على <code>/api/version</code></p>
+    </div>
+    <a class="back" href="/admin">اللوحة</a>
+  </header>
+
+  <div class="card">
+    <div style="font-weight:800;margin-bottom:6px">النسخة الحالية</div>
+    <div class="meta">كود <b>{{ info.code }}</b> · اسم <b>{{ info.name }}</b> · {{ 'إجباري' if info.forced else 'اختياري' }}</div>
+    <div class="meta" style="margin-top:6px;direction:ltr;text-align:left">{{ info.apk_url }}</div>
+    {% if request.args.get('saved') %}<div class="ok">اتحفظ.</div>{% endif %}
+  </div>
+
+  <div class="card">
+    <form method="post" action="/admin/version">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>كود النسخة (رقم أكبر = أحدث)</label>
+      <input type="number" name="code" value="{{ info.code }}" min="1" dir="ltr">
+      <label>اسم النسخة</label>
+      <input type="text" name="name" value="{{ info.name }}" dir="ltr">
+      <label>سطر التغييرات اللي يظهر للمستخدم</label>
+      <textarea name="changelog">{{ info.changelog }}</textarea>
+      <label>نوع التحديث</label>
+      <select name="forced" style="width:100%;padding:11px;border-radius:11px;border:1px solid var(--line);background:var(--card2);color:#fff;font-family:inherit;font-size:14px">
+        <option value="1" {% if info.forced %}selected{% endif %}>إجباري — التطبيق يوقف لحد ما يتحدّث</option>
+        <option value="0" {% if not info.forced %}selected{% endif %}>اختياري — يقدر يكمل</option>
+      </select>
+      <button class="btn" type="submit">احفظ</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:800;margin-bottom:6px">ملاحظة</div>
+    <p class="meta" style="margin:0">لو <code>/api/version</code> مش رادّ، التطبيق لازم يكمّل شغل عادي ومش يوقف المستخدم. الاختيار ده في كود التطبيق نفسه.</p>
+  </div>
+</div>
+</body>
+</html>
