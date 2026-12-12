@@ -361,7 +361,7 @@ def forgot_post():
             if not sent:
                 # the sender is down: fall back to the owner, and say so honestly
                 try:
-                    store.create_reset_request(found["id"], phone)
+                    alert_owner("reset", "", store.create_reset_request(found["id"], phone))
                 except Exception as exc:  # noqa: BLE001
                     app.logger.warning("reset fallback failed: %s", exc)
                 return _forgot_page("واتساب مش راضي يبعت الكود دلوقتي، فالطلب اتحوّل للمالك "
@@ -374,7 +374,7 @@ def forgot_post():
     # no WhatsApp sender on this server yet: the owner hands out the link by hand
     if found:
         try:
-            store.create_reset_request(found["id"], raw or phone)
+            alert_owner("reset", "", store.create_reset_request(found["id"], raw or phone))
         except Exception as exc:  # noqa: BLE001
             app.logger.warning("reset request failed: %s", exc)
     return _forgot_page(RESET_SAID_OWNER)
@@ -1313,28 +1313,40 @@ def owner_ids():
     return [int(r["id"]) for r in rows]
 
 
-def alert_new_withdrawal(wd, username):
-    """Push to every device the owner turned notifications on for: name and amount on the lock screen."""
-    panel = request.host_url.rstrip("/") + "/admin/withdrawals#w%s" % wd.get("id", "")
-    method = WITHDRAW_METHOD_NAMES.get(wd.get("method"), wd.get("method") or "")
-    try:
-        egp_txt = "%g" % float(wd.get("egp_h") or wd.get("egp") or 0)
-    except (TypeError, ValueError):
-        egp_txt = str(wd.get("egp_h") or wd.get("egp") or "")
-    # nothing personal on the lock screen: no name, no wallet number, no method.
-    # the account, method and wallet stay behind the owner login the tap opens.
-    title = "طلب سحب جديد — %s جنيه" % egp_txt
-    line = "دوس تفتح الطلب وتشوف التفاصيل في اللوحة."
-    owners = owner_ids()
+ALERTS = {
+    "withdrawal": ("طلب سحب جديد", "فيه طلب سحب مستني موافقتك في اللوحة.", "/admin/withdrawals"),
+    "pro": ("طلب Pro جديد", "فيه طلب اشتراك Pro مستني تفعيلك في اللوحة.", "/admin/pro"),
+    "reset": ("طلب استعادة باسورد", "فيه طلب استعادة باسورد مستني ردك في اللوحة.", "/admin/resets"),
+    "report": ("إبلاغ عن فيديو", "فيه إبلاغ عن فيديو مرفوع مستني مراجعتك.", "/admin/posts"),
+}
+
+
+def alert_owner(kind, anchor="", tag_id=""):
+    """Tell the owner that something needs his approval: one push per device, one bell row.
+
+    The payload stays neutral on purpose: no names, no wallet numbers, no amounts.
+    The tap opens the admin page where the details live behind his login.
+    """
+    title, body, path = ALERTS.get(kind, ("حاجة محتاجة موافقتك", "افتح اللوحة وشوف.", "/admin"))
+    url = request.host_url.rstrip("/") + path + (anchor or "")
     pushed = 0
-    for uid in owners:
+    for uid in owner_ids():
         try:
-            pushed += push_to_user(uid, title, line, panel, "wd-%s" % wd.get("id", ""))
+            pushed += push_to_user(uid, title, body, url, "%s-%s" % (kind, tag_id))
         except Exception as exc:  # noqa: BLE001
-            app.logger.warning("withdraw push failed: %s", exc)
-    app.logger.info("withdraw alert #%s: %d owner(s), %d push device(s)",
-                    wd.get("id"), len(owners), pushed)
+            app.logger.warning("%s push failed: %s", kind, exc)
+        try:
+            store.notice_send(title, body, "owner", uid)
+        except Exception as exc:  # noqa: BLE001
+            app.logger.warning("%s bell failed: %s", kind, exc)
+    app.logger.info("owner alert %s #%s: %d owner(s), %d push device(s)",
+                    kind, tag_id, len(owner_ids()), pushed)
     return pushed
+
+
+def alert_new_withdrawal(wd, username):
+    """Withdrawal requests go through the same neutral owner alert as the rest."""
+    return alert_owner("withdrawal", "#w%s" % wd.get("id", ""), wd.get("id", ""))
 
 
 # --------------------------------------------------------------------------- #
@@ -2385,6 +2397,7 @@ def post_report(pid):
         return redirect("/posts?msg=csrf")
     try:
         store.report_post(pid)
+        alert_owner("report", "#p%d" % pid, pid)
     except Exception as exc:  # noqa: BLE001
         app.logger.warning("report failed: %s", exc)
     return redirect("/posts?msg=reported#p%d" % pid)
@@ -2893,10 +2906,8 @@ def pro_request_post():
     if not csrf_ok():
         return redirect("/pro")
     try:
-        store.pro_request(user["id"], request.form.get("note") or "")
-        for uid in owner_ids():
-            push_to_user(uid, "طلب Pro جديد", "%s عايز يشترك في Pro." % user["username"],
-                         "/admin/pro", "pro-%s" % user["id"])
+        rid = store.pro_request(user["id"], request.form.get("note") or "")
+        alert_owner("pro", "", rid or user["id"])
     except Exception as exc:  # noqa: BLE001
         app.logger.warning("pro request failed: %s", exc)
     return redirect("/pro?sent=1")
