@@ -887,6 +887,49 @@ def janitor():
 # download worker
 # --------------------------------------------------------------------------- #
 TIME_RE = re.compile(r"^\d{1,2}:\d{2}(:\d{2})?$")
+STICKER_MAX_SECONDS = int(os.environ.get("STICKER_MAX_SECONDS", "30") or 30)
+
+
+def seconds_of(stamp):
+    """'1:20' or '0:01:20' -> seconds. None when it is not a time."""
+    txt = str(stamp or "").strip()
+    if not TIME_RE.match(txt):
+        return None
+    parts = [int(x) for x in txt.split(":")]
+    while len(parts) < 3:
+        parts.insert(0, 0)
+    return parts[0] * 3600 + parts[1] * 60 + parts[2]
+
+
+def make_audio_sticker(src, start="", end="", title=""):
+    """Cut a short piece and hand it back as an Ogg/Opus voice note.
+
+    WhatsApp plays .ogg/opus as a voice note, so the audio is re-encoded once
+    here instead of shipping a .mp3 the phone will not treat as a note.
+    """
+    ff = shutil.which("ffmpeg")
+    if not ff:
+        return ""
+    s0 = seconds_of(start) or 0
+    s1 = seconds_of(end)
+    if s1 is None or s1 <= s0:
+        s1 = s0 + STICKER_MAX_SECONDS
+    if s1 - s0 > STICKER_MAX_SECONDS:
+        s1 = s0 + STICKER_MAX_SECONDS
+    name = safe_name(title, "ستيكر") + ".ogg"
+    out = Path(src).with_name(name)
+    cmd = [ff, "-y", "-ss", str(s0), "-t", str(s1 - s0), "-i", str(src),
+           "-vn", "-c:a", "libopus", "-b:a", "64k", "-ar", "48000", "-ac", "1",
+           str(out)]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        if proc.returncode != 0 or not out.is_file() or out.stat().st_size == 0:
+            app.logger.warning("sticker failed: %s", (proc.stderr or "")[-300:])
+            return ""
+        return str(out)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("sticker failed: %s", exc)
+        return ""
 
 
 def build_download_cmd(url, quality, outdir, playlist=False, subs=False, start="", end=""):
@@ -1088,6 +1131,14 @@ def run_job(job_id):
                 return
 
             out = max(files, key=lambda p: p.stat().st_size)
+            if job.get("quality") == "sticker":
+                ogg = make_audio_sticker(out, job.get("start") or "", job.get("end") or "",
+                                         job.get("title") or "")
+                if not ogg:
+                    job["status"] = "error"
+                    job["error"] = "مش عارف أحوّل المقطع لستيكر صوتي. جرّب فيديو تاني."
+                    return
+                out = Path(ogg)
             if job.get("compress") and out.suffix.lower() in (".mp4", ".mkv", ".webm", ".mov"):
                 small = shrink_video(out)
                 if small:
@@ -3037,6 +3088,7 @@ SECTIONS = [
     ("support", "الدعم الفني", ("/support", "/api/support/")),
     ("notifications", "الإشعارات", ("/notifications", "/api/notices/")),
     ("posts", "المحتوى (رفع الفيديوهات والتعليقات)", ("/posts",)),
+    ("sticker", "الستيكر الصوتي", ("/api/sticker",)),
 ]
 SECTION_BY_NAME = {s[0]: s for s in SECTIONS}
 
@@ -3107,7 +3159,7 @@ def admin_sections_save():
 
 GUEST_COOKIE = "sn_guest"
 GUEST_PATHS = ("/api/info", "/api/download", "/api/job/", "/api/jobs", "/api/file/",
-               "/api/strip")
+               "/api/strip", "/api/sticker")
 
 
 def guest_id():
@@ -3514,6 +3566,69 @@ def api_download():
 
     threading.Thread(target=run_job, args=(job_id,), daemon=True).start()
     resp = jsonify({"ok": True, "job_id": job_id,
+                    "guest_left": store.guest_left(gid) if gid else 0})
+    if gid:
+        set_guest_cookie(resp, gid)
+    return resp
+
+
+@app.post("/api/sticker")
+def api_sticker():
+    """The audio sticker: same download pipeline, then one short Ogg/Opus cut."""
+    data = request.get_json(silent=True) or {}
+    try:
+        url = clean_url(data.get("url"))
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    if is_youtube(url):
+        return jsonify({"ok": False, "unsupported": True, "error": YT_MESSAGE}), 200
+
+    start = str(data.get("start") or "").strip()
+    end = str(data.get("end") or "").strip()
+    s0, s1 = seconds_of(start), seconds_of(end)
+    if start and s0 is None:
+        return jsonify({"ok": False, "error": "وقت البداية مش مفهوم. اكتبه زي 0:15."}), 400
+    if end and s1 is None:
+        return jsonify({"ok": False, "error": "وقت النهاية مش مفهوم. اكتبه زي 0:40."}), 400
+    if s1 is not None and s0 is not None and s1 <= s0:
+        return jsonify({"ok": False, "error": "النهاية لازم تكون بعد البداية."}), 400
+    length = (s1 - s0) if (s0 is not None and s1 is not None) else STICKER_MAX_SECONDS
+    if length > STICKER_MAX_SECONDS:
+        return jsonify({"ok": False, "too_long": True,
+                        "error": "الستيكر الصوتي أقصاه %d ثانية. اختار مقطع أقصر من كده."
+                                 % STICKER_MAX_SECONDS}), 400
+
+    user = getattr(g, "user", None) or {}
+    gid = ""
+    if not user:
+        gid = guest_id() or secrets.token_urlsafe(18)
+        if store.guest_left(gid) <= 0:
+            return jsonify({"ok": False, "need_account": True,
+                            "error": "خلصت التحميلتين المجانيين. اعمل حساب ببلاش (ثانيتين) وكمّل من غير حدود."}), 403
+        with JOBS_LOCK:
+            busy = any(j.get("guest") == gid and j["status"] in ("queued", "running", "paused")
+                       for j in JOBS.values())
+        if busy:
+            return jsonify({"ok": False,
+                            "error": "استنى اللي شغال يخلص الأول، وبعدها كمّل."}), 429
+
+    cleanup_old()
+    job_id = uuid.uuid4().hex[:12]
+    job_dir = BASE_TMP / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+    job = {
+        "id": job_id, "url": url, "quality": "sticker", "kind": "sticker",
+        "title": safe_name(data.get("title")),
+        "user_id": (getattr(g, "user", None) or {}).get("id"),
+        "host": host_of(url), "guest": gid, "subs": False, "compress": False,
+        "start": start, "end": end, "dir": str(job_dir),
+        "status": "queued", "percent": 0, "created": time.time(),
+        "error": "", "filename": "", "path": "", "size": 0,
+    }
+    with JOBS_LOCK:
+        JOBS[job_id] = job
+    threading.Thread(target=run_job, args=(job_id,), daemon=True).start()
+    resp = jsonify({"ok": True, "job_id": job_id, "max_seconds": STICKER_MAX_SECONDS,
                     "guest_left": store.guest_left(gid) if gid else 0})
     if gid:
         set_guest_cookie(resp, gid)

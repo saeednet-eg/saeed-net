@@ -246,6 +246,26 @@
     <button class="btn" id="dlBtn">تحميل</button>
   </div>
 
+  <!-- audio sticker: a short piece of a video, as a voice-note file -->
+  <div class="card" id="stickerCard">
+    <p class="lbl">ستيكر صوتي من فيديو</p>
+    <p class="pushNote">حط لينك فيديو، اختار من الثانية للثانية، وهيطلعلك ملف صوتي جاهز للواتساب.
+      أقصى طول 30 ثانية.</p>
+    <input id="stUrl" type="text" dir="ltr" inputmode="url" autocomplete="off"
+           placeholder="https://..."
+           style="width:100%;margin-top:10px;background:var(--card2);border:1px solid var(--line);
+                  border-radius:12px;padding:13px 14px;color:var(--txt);font-size:15px;font-family:inherit">
+    <div class="trimRow" id="stRow">
+      <input id="stFrom" type="text" inputmode="numeric" placeholder="من 0:00" dir="ltr">
+      <input id="stTo" type="text" inputmode="numeric" placeholder="لـ 0:20" dir="ltr">
+      <span class="hint">أقصى 30 ثانية</span>
+    </div>
+    <div id="stErr" class="hidden"
+         style="margin-top:10px;padding:11px 13px;border-radius:12px;font-size:13.5px;
+                border:1px solid rgba(255,107,107,.35);background:rgba(255,107,107,.08);color:#ffb3b3"></div>
+    <button class="btn" id="stBtn">هات الستيكر</button>
+  </div>
+
   <!-- step 3: progress / done -->
   <div class="card hidden" id="progCard">
     <div id="progBox">
@@ -828,6 +848,53 @@ function doneChime() {
   if (!ctx) return;
   try { tone(ctx, 660, 0, 0.1, 0.05); tone(ctx, 880, 0.1, 0.12, 0.05); tone(ctx, 1100, 0.22, 0.18, 0.045); } catch (e) {}
 }
+
+/* ---- audio sticker ---- */
+const stBtn = $("stBtn"), stUrl = $("stUrl"), stFrom = $("stFrom"), stTo = $("stTo"), stErr = $("stErr");
+function stSay(msg) {
+  if (!stErr) return;
+  stErr.textContent = msg || "";
+  stErr.classList.toggle("hidden", !msg);
+}
+async function startSticker() {
+  stSay("");
+  const link = (stUrl && stUrl.value || "").trim();
+  if (!looksLikeLink(link)) { stSay("حط لينك فيديو صح الأول."); return; }
+  setBusy(stBtn, true, "بجهّز الستيكر…");
+  try {
+    const d = await post("/api/sticker", {
+      url: link,
+      start: (stFrom && stFrom.value || "").trim(),
+      end: (stTo && stTo.value || "").trim(),
+    });
+    if (!d.ok) {
+      stSay(d.error || "مش عارف أبدأ الستيكر.");
+      if (d.need_account) {
+        const a = document.createElement("a");
+        a.href = "/signup";
+        a.textContent = " اعمل حساب";
+        a.style.color = "#c9f24d";
+        stErr.appendChild(a);
+      }
+      return;
+    }
+    state.jobId = d.job_id;
+    progCard.classList.remove("hidden");
+    progBox.classList.remove("hidden");
+    doneBox.classList.add("hidden");
+    barFill.style.width = "0%";
+    progPct.textContent = "0%";
+    progTxt.textContent = "بنجهّز الستيكر…";
+    progCard.scrollIntoView({ behavior: "smooth", block: "center" });
+    poll();
+  } catch (e) {
+    stSay(ARABIC.net);
+  } finally {
+    setBusy(stBtn, false);
+  }
+}
+if (stBtn) stBtn.onclick = startSticker;
+
 /* the browser only lets audio start after a tap, so wake it on the first one */
 ["pointerdown", "keydown", "touchstart"].forEach(function (ev) {
   window.addEventListener(ev, function once() {
