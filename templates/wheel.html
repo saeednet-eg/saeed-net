@@ -56,9 +56,9 @@
       <div class="wheel" id="wheel">
         <svg viewBox="0 0 200 200" aria-hidden="true">
           {% for sl in slices %}
-          <path d="{{ sl.d }}" fill="{{ sl.fill }}" stroke="#000" stroke-width="0.8"/>
-          <text x="100" y="27" transform="rotate({{ '%.1f' % sl.rot }} 100 100)" text-anchor="middle"
-                font-size="7.4" font-weight="700" fill="#d8d8d8" style="font-family:inherit">{{ sl.short }}</text>
+          <path class="slice" data-i="{{ sl.idx }}" d="{{ sl.d }}" fill="{{ sl.fill }}" stroke="#000" stroke-width="0.8"/>
+          <text x="100" y="26" transform="rotate({{ '%.1f' % sl.rot }} 100 100)" text-anchor="middle"
+                font-size="8.6" font-weight="700" fill="#eaeaea" style="font-family:inherit">{{ sl.short }}</text>
           {% endfor %}
         </svg>
       </div>
@@ -93,6 +93,8 @@ spinBtn && spinBtn.addEventListener("click", async () => {
     wheelEl.style.transform = "rotate(" + target + "deg)";
     setTimeout(() => {
       resEl.textContent = "مبروك: " + d.label + (d.note ? " — " + d.note : "");
+      const win = document.querySelector('.slice[data-i="' + idx + '"]');
+      if (win) { win.setAttribute("stroke", "#c9f24d"); win.setAttribute("stroke-width", "2.5"); }
       spinBtn.textContent = "تعالى تاني بكرة";
     }, 4300);
   } catch (e) {
