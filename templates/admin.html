@@ -51,6 +51,8 @@
   .vbadge{display:inline-block;vertical-align:-2px;margin-inline-start:5px}
 </style>
 <link rel="stylesheet" href="/theme.css?v={{ theme_v }}">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/static/fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2">
+<link rel="stylesheet" href="/static/font.css?v=1">
 </head>
 <body>
 <div class="wrap">
@@ -131,6 +133,7 @@
     <a class="btn" href="/admin/withdrawals" style="text-decoration:none">افتح طلبات السحب</a>
     <a class="btn" href="/admin/resets" style="text-decoration:none">طلبات استعادة الباسورد</a>
     <a class="btn" href="/admin/posts" style="text-decoration:none">المحتوى المرفوع</a>
+    <a class="btn" href="/admin/wheel" style="text-decoration:none">عجلة الحظ</a>
   </div>
 
   <div class="card" style="border-color:{% if maint %}rgba(255,107,107,.45){% else %}var(--line){% endif %}">
@@ -162,7 +165,7 @@
     {% for u in users %}
     <div class="row">
       <div>
-        <div class="uname">{{ u.username }}{{ vbadge(u.badge) }}
+        <div class="uname">{{ u.username }}{{ ubadge(u) }}
           {% if u.is_admin %}<span class="tag admin">مالك</span>{% endif %}
           {% if u.disabled %}<span class="tag off">متوقف</span>{% endif %}
           {% if u.flagged == 1 %}<span class="tag">مراجعة</span>{% endif %}

@@ -33,13 +33,15 @@
   .foot{color:var(--dim);font-size:11.5px;text-align:center;margin-top:6px}
   .vbadge{display:inline-block;vertical-align:-2px;margin-inline-start:5px}
 </style>
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/static/fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2">
+<link rel="stylesheet" href="/static/font.css?v=1">
 </head>
 <body>
 <div class="wrap">
   <header>
     <img class="logo" src="/logo.svg" alt="{{ app_name }}">
     <div style="flex:1">
-      <h1>{{ u.username }}{{ vbadge(u.badge) }}</h1>
+      <h1>{{ u.username }}{{ ubadge(u) }}</h1>
       <p class="sub">رصيد النقاط وسجلها</p>
     </div>
     <a class="back" href="/admin">اللوحة</a>
@@ -59,17 +61,34 @@
   </div>
 
   <div class="card">
-    <div style="font-weight:800;margin-bottom:6px">توثيق الحساب</div>
+    <div style="font-weight:800;margin-bottom:6px">علامات التوثيق</div>
     <p class="meta" style="margin:0 0 10px">
-      {% if u.badge %}الحساب ده موثّق دلوقتي ({{ vbadge(1) }}) وعلامة الصح ظاهرة جنب اسمه.{% else %}الحساب ده مش موثّق.{% endif %}
-      التوثيق من هنا مجاني ومش بيخصم نقاط.
+      علامة زرقا = حساب متحقق بالكامل، وعلامة رمادي = توثيق مبدئي. الاتنين من هنا مجانًا ومن غير نقاط.
+      {% if u.check_kind == 'blue' %}دلوقتي عليه علامة زرقا {{ ubadge(u) }}{% elif u.check_kind == 'grey' %}دلوقتي عليه علامة رمادي {{ ubadge(u) }}{% endif %}
+      {% if u.badge %}<br>عنده كمان التوثيق القديم المدفوع {{ vbadge(1) }}.{% endif %}
     </p>
-    <form method="post" action="/admin/badge">
+    <form method="post" action="/admin/badge" style="display:flex;gap:8px;flex-wrap:wrap">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="user_id" value="{{ u.id }}">
+      <input type="hidden" name="back" value="account">
+      <input type="hidden" name="kind" value="blue">
+      <input type="hidden" name="action" value="{{ 'remove' if u.check_kind == 'blue' else 'grant' }}">
+      <button class="btn" type="submit" style="flex:1">{{ 'شيل العلامة الزرقا' if u.check_kind == 'blue' else 'علامة زرقا' }}</button>
+    </form>
+    <form method="post" action="/admin/badge" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="user_id" value="{{ u.id }}">
+      <input type="hidden" name="back" value="account">
+      <input type="hidden" name="kind" value="grey">
+      <input type="hidden" name="action" value="{{ 'remove' if u.check_kind == 'grey' else 'grant' }}">
+      <button class="btn" type="submit" style="flex:1">{{ 'شيل العلامة الرمادي' if u.check_kind == 'grey' else 'علامة رمادي' }}</button>
+    </form>
+    <form method="post" action="/admin/badge" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="user_id" value="{{ u.id }}">
       <input type="hidden" name="back" value="account">
       <input type="hidden" name="action" value="{{ 'remove' if u.badge else 'grant' }}">
-      <button class="btn" type="submit">{{ 'شيل التوثيق' if u.badge else 'وثّق الحساب من غير نقاط' }}</button>
+      <button class="btn" type="submit" style="flex:1">{{ 'شيل التوثيق المدفوع' if u.badge else 'التوثيق المدفوع (من غير نقاط)' }}</button>
     </form>
   </div>
 

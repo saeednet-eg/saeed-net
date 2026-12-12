@@ -21,6 +21,9 @@
   .who{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
   .nm{font-size:19px;font-weight:800}
   .vbadge{display:inline-block;vertical-align:-2px;margin-inline-start:5px}
+  .cover{width:100%;height:120px;object-fit:cover;border-radius:12px;display:block;margin-bottom:-34px;background:#101010}
+  .avbig{width:72px;height:72px;border-radius:50%;object-fit:cover;border:3px solid var(--card);background:#141414;display:block}
+  .hd{color:var(--dim);font-size:13px;direction:ltr;unicode-bidi:embed;font-weight:600}
   .nums{display:flex;gap:18px;margin-top:12px}
   .nums div{font-size:13px;color:var(--muted)}
   .nums b{display:block;font-size:19px;color:var(--txt);font-weight:900;direction:ltr}
@@ -31,6 +34,8 @@
   .empty{color:var(--muted);font-size:13px;padding:8px 0}
 </style>
 <link rel="stylesheet" href="/theme.css?v={{ theme_v }}">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/static/fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2">
+<link rel="stylesheet" href="/static/font.css?v=1">
 </head>
 <body>
 <div class="wrap">
@@ -44,9 +49,13 @@
   </header>
 
   <div class="card">
-    <div class="who">
-      <span class="nm">{{ u.username }}{{ vbadge(u.badge) }}</span>
-      {% if is_me %}<span class="sub">(إنت)</span>{% endif %}
+    {% if u.has_cover %}<img class="cover" src="/cover/{{ u.id }}.png" alt="">{% endif %}
+    <div class="who" style="{% if u.has_cover %}margin-top:8px{% endif %}">
+      <img class="avbig" src="/avatar/{{ u.id }}.png" alt="">
+      <div style="flex:1;min-width:0">
+        <div class="nm">{{ u.username }}{{ ubadge(u) }}{% if is_me %} <span class="sub">(إنت)</span>{% endif %}</div>
+        {% if u.handle %}<div class="hd">@{{ u.handle }}</div>{% endif %}
+      </div>
     </div>
     <div class="nums">
       <div><b id="followers">{{ followers }}</b> متابع</div>

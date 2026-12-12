@@ -21,6 +21,9 @@
   .head .nm{font-weight:800;color:var(--txt);text-decoration:none}
   .head .when{color:var(--dim);font-size:11.5px}
   .vbadge{display:inline-block;vertical-align:-2px;margin-inline-start:4px}
+  .av{width:30px;height:30px;border-radius:50%;object-fit:cover;background:#141414;flex:0 0 auto;display:block}
+  .av.sm{width:20px;height:20px}
+  .cm .row{display:flex;align-items:center;gap:6px}
   video{width:100%;border-radius:10px;margin-top:10px;background:#000;display:block}
   .cap{font-size:14px;margin-top:8px;color:#e9e9e9}
   .acts{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
@@ -43,6 +46,8 @@
   .foot{color:var(--dim);font-size:11.5px;text-align:center;margin-top:8px;line-height:1.9}
 </style>
 <link rel="stylesheet" href="/theme.css?v={{ theme_v }}">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="/static/fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2">
+<link rel="stylesheet" href="/static/font.css?v=1">
 </head>
 <body>
 <div class="wrap">
@@ -74,7 +79,8 @@
   {% for p in posts %}
   <div class="card" id="p{{ p.id }}">
     <div class="head">
-      <a class="nm" href="/u/{{ p.username|urlencode }}">{{ p.username }}</a>{{ vbadge(p.badge) }}
+      <img class="av" src="/avatar/{{ p.user_id }}.png" alt="" loading="lazy">
+      <a class="nm" href="/u/{{ p.username|urlencode }}">{{ p.username }}</a>{{ ubadge(p) }}
       <span class="when">{{ p.when }} · {{ p.mb }} ميجا</span>
     </div>
     <video controls preload="metadata" playsinline src="/posts/{{ p.id }}/video"></video>
@@ -100,7 +106,7 @@
     </div>
     <div class="cm">
       {% for c in p.comments_list %}
-      <div class="row"><b>{{ c.username }}</b>{{ vbadge(c.badge) }}: {{ c.body }}</div>
+      <div class="row"><img class="av sm" src="/avatar/{{ c.user_id }}.png" alt="" loading="lazy"><b>{{ c.username }}</b>{{ ubadge(c) }}: {{ c.body }}</div>
       {% else %}
       <div class="row" style="color:var(--dim)">مفيش تعليقات لسه.</div>
       {% endfor %}

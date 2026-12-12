@@ -6,6 +6,7 @@ file otherwise so the app still runs on a laptop.
 """
 
 import datetime
+import re
 import hashlib
 import hmac
 import os
@@ -115,7 +116,9 @@ def init():
                       ("invited_by", "INTEGER"), ("active_theme", "TEXT"),
                       ("signup_ip", "TEXT"), ("flagged", "INTEGER DEFAULT 0"),
                       ("flag_note", "TEXT"), ("invite_paid", "INTEGER DEFAULT 0"),
-                      ("badge", "INTEGER DEFAULT 0")):
+                      ("badge", "INTEGER DEFAULT 0"), ("handle", "TEXT"),
+                      ("check_kind", "TEXT"), ("avatar", "TEXT"), ("cover", "TEXT"),
+                      ("handle_set_at", "TEXT")):
         try:
             run(f"ALTER TABLE users ADD COLUMN {col} {kind}")
         except Exception:  # noqa: BLE001 - the column is already there
@@ -124,6 +127,11 @@ def init():
         run("CREATE UNIQUE INDEX IF NOT EXISTS users_invite_code_idx "
             "ON users (invite_code)")
     except Exception:  # noqa: BLE001 - index already exists or old rows clash
+        pass
+    try:
+        run("CREATE UNIQUE INDEX IF NOT EXISTS users_handle_idx ON users (LOWER(handle)) "
+            "WHERE handle IS NOT NULL AND handle <> ''")
+    except Exception:  # noqa: BLE001 - index already exists
         pass
     run(f"CREATE TABLE IF NOT EXISTS unlocks ("
         f"id {idcol}, user_id INTEGER NOT NULL, theme_id TEXT NOT NULL, "
@@ -174,6 +182,9 @@ def init():
         "body TEXT NOT NULL, created_at TEXT NOT NULL)")
     run("CREATE TABLE IF NOT EXISTS upload_locks (user_id INTEGER PRIMARY KEY, "
         "started_at TEXT)")
+    run(f"CREATE TABLE IF NOT EXISTS wheel_spins ("
+        f"id {idcol}, user_id INTEGER NOT NULL, prize_key TEXT, prize_label TEXT, "
+        "points INTEGER DEFAULT 0, created_at TEXT NOT NULL)")
     run(f"CREATE TABLE IF NOT EXISTS follows ("
         f"id {idcol}, follower_id INTEGER NOT NULL, following_id INTEGER NOT NULL, "
         "created_at TEXT NOT NULL)")
@@ -284,8 +295,11 @@ def user_by_username(name):
         return None
     return run("SELECT id, username, COALESCE(badge,0) AS badge, "
                "COALESCE(is_admin,0) AS is_admin, COALESCE(points,0) AS points, "
-               "created_at FROM users WHERE LOWER(username) = LOWER(%s) LIMIT 1",
-               (nm,), fetch="one")
+               "COALESCE(handle,'') AS handle, COALESCE(check_kind,'') AS check_kind, "
+               "(avatar IS NOT NULL AND avatar <> '') AS has_avatar, "
+               "(cover IS NOT NULL AND cover <> '') AS has_cover, created_at "
+               "FROM users WHERE LOWER(username) = LOWER(%s) OR LOWER(handle) = LOWER(%s) "
+               "LIMIT 1", (nm, nm), fetch="one")
 
 
 def count_users():
@@ -349,14 +363,19 @@ def set_admin(user_id, flag=1):
 def user_by_id(user_id):
     return run("SELECT id, username, pw, is_admin, disabled, created_at, invite_code, "
                "COALESCE(points,0) AS points, invited_by, active_theme, phone, "
-               "COALESCE(plan,'') AS plan, plan_until, COALESCE(badge,0) AS badge FROM users "
+               "COALESCE(plan,'') AS plan, plan_until, COALESCE(badge,0) AS badge, "
+               "COALESCE(handle,'') AS handle, COALESCE(check_kind,'') AS check_kind, "
+               "(avatar IS NOT NULL AND avatar <> '') AS has_avatar, "
+               "(cover IS NOT NULL AND cover <> '') AS has_cover FROM users "
                "WHERE id = %s", (user_id,), fetch="one")
 
 
 def list_users(search="", limit=200):
     base = ("SELECT u.id, u.username, u.is_admin, u.disabled, u.created_at, u.invite_code, "
             "COALESCE(u.points,0) AS points, u.active_theme, COALESCE(u.flagged,0) AS flagged, "
-            "COALESCE(u.badge,0) AS badge, "
+            "COALESCE(u.badge,0) AS badge, COALESCE(u.handle,'') AS handle, "
+            "COALESCE(u.check_kind,'') AS check_kind, "
+            "(u.avatar IS NOT NULL AND u.avatar <> '') AS has_avatar, "
             "(SELECT COUNT(*) FROM users i WHERE i.invited_by = u.id) AS invited, "
             "COUNT(h.id) AS downloads, MAX(h.created_at) AS last_download "
             "FROM users u LEFT JOIN history h ON h.user_id = u.id ")
@@ -954,7 +973,104 @@ def leaderboard(month_prefix, limit=10):
             continue
         out.append({"user_id": uid, "name": _name_of(uid), "invites": int(r.get("n") or 0),
                     "badge": int(r.get("badge") or 0)})
+    ids = [r["user_id"] for r in out]
+    if ids:
+        try:
+            extra = profiles_map(ids)
+        except Exception:  # noqa: BLE001
+            extra = {}
+        for r in out:
+            info = extra.get(int(r["user_id"])) or {}
+            r["handle"] = info.get("handle") or ""
+            r["check_kind"] = info.get("check_kind") or ""
+            r["has_avatar"] = bool(info.get("has_avatar"))
     return out
+
+
+def profiles_map(ids):
+    """handle / check / avatar presence for a list of accounts, in one query."""
+    ids = [int(i) for i in ids if i]
+    if not ids:
+        return {}
+    marks = ",".join(["%s"] * len(ids))
+    rows = run("SELECT id, COALESCE(handle,'') AS handle, COALESCE(check_kind,'') AS check_kind, "
+               "(avatar IS NOT NULL AND avatar <> '') AS has_avatar FROM users "
+               f"WHERE id IN ({marks})", tuple(ids), fetch="all") or []
+    return {int(r["id"]): r for r in rows}
+
+
+def user_by_handle(handle):
+    h = (handle or "").strip().lstrip("@")
+    if not h:
+        return None
+    return run("SELECT id, username, COALESCE(handle,'') AS handle FROM users "
+               "WHERE LOWER(handle) = LOWER(%s) LIMIT 1", (h,), fetch="one")
+
+
+def handle_state(name):
+    """Why a handle can or cannot be used: 'ok', 'taken', 'name_taken', 'reserved'."""
+    h = (name or "").strip().lstrip("@").lower()
+    if not h:
+        return "reserved"
+    if h in HANDLE_RESERVED:
+        return "reserved"
+    if run("SELECT id FROM users WHERE LOWER(handle) = %s LIMIT 1", (h,), fetch="one"):
+        return "taken"
+    if run("SELECT id FROM users WHERE LOWER(username) = %s LIMIT 1", (h,), fetch="one"):
+        return "name_taken"
+    return "ok"
+
+
+HANDLE_RESERVED = {
+    "admin", "api", "login", "logout", "signup", "register", "account", "store", "posts",
+    "post", "u", "wheel", "pro", "download", "downloads", "support", "leaderboard",
+    "notifications", "updates", "privacy", "setup", "files", "withdraw", "qr", "reset",
+    "forgot", "healthz", "static", "theme", "logo", "app", "media", "avatar", "cover",
+}
+
+
+def set_handle(user_id, handle):
+    """Set once. Returns 'ok', 'once', 'taken', 'reserved', 'bad' or 'name_taken'."""
+    h = (handle or "").strip().lstrip("@").lower()
+    if not re.match(r"^[a-z0-9_]{3,20}$", h):
+        return "bad"
+    row = run("SELECT COALESCE(handle,'') AS handle FROM users WHERE id = %s",
+              (int(user_id),), fetch="one") or {}
+    if (row.get("handle") or "").strip():
+        return "once"
+    why = handle_state(h)
+    if why != "ok":
+        return why
+    try:
+        run("UPDATE users SET handle = %s, handle_set_at = %s WHERE id = %s AND "
+            "(handle IS NULL OR handle = '')", (h, now(), int(user_id)))
+    except Exception:  # noqa: BLE001 - a race with the unique index
+        return "taken"
+    return "ok"
+
+
+def set_check(user_id, kind):
+    """Blue or grey verification, granted by the owner, free."""
+    kind = (kind or "").strip().lower()
+    run("UPDATE users SET check_kind = %s WHERE id = %s",
+        (kind if kind in ("blue", "grey") else "", int(user_id)))
+
+
+def set_photo(user_id, which, data):
+    col = "avatar" if which == "avatar" else "cover"
+    run(f"UPDATE users SET {col} = %s WHERE id = %s", (data, int(user_id)))
+
+
+def clear_photo(user_id, which):
+    col = "avatar" if which == "avatar" else "cover"
+    run(f"UPDATE users SET {col} = NULL WHERE id = %s", (int(user_id),))
+
+
+def get_photo(user_id, which):
+    col = "avatar" if which == "avatar" else "cover"
+    row = run(f"SELECT {col} AS data FROM users WHERE id = %s", (int(user_id),),
+              fetch="one") or {}
+    return row.get("data") or ""
 
 
 def invites_in_month(user_id, month_prefix):
@@ -1439,7 +1555,8 @@ def list_posts(limit=30, include_hidden=False):
     where = "" if include_hidden else "WHERE COALESCE(p.hidden,0) = 0 "
     rows = run("SELECT p.id, p.user_id, p.mime, p.bytes, p.caption, p.created_at, "
                "COALESCE(p.hidden,0) AS hidden, COALESCE(p.reported,0) AS reported, "
-               "u.username, COALESCE(u.badge,0) AS badge, "
+               "u.username, COALESCE(u.badge,0) AS badge, COALESCE(u.check_kind,'') AS check_kind, "
+               "(u.avatar IS NOT NULL AND u.avatar <> '') AS has_avatar, "
                "(SELECT COUNT(*) FROM media_likes l WHERE l.post_id = p.id) AS likes, "
                "(SELECT COUNT(*) FROM media_comments c WHERE c.post_id = p.id) AS comments "
                "FROM media_posts p JOIN users u ON u.id = p.user_id " + where +
@@ -1497,7 +1614,10 @@ def add_comment(post_id, user_id, body):
 
 
 def comments_for(post_id, limit=30):
-    return run("SELECT c.id, c.body, c.created_at, u.username, COALESCE(u.badge,0) AS badge "
+    return run("SELECT c.id, c.body, c.created_at, u.username, c.user_id, "
+               "COALESCE(u.badge,0) AS badge, COALESCE(u.check_kind,'') AS check_kind, "
+               "COALESCE(u.handle,'') AS handle, "
+               "(u.avatar IS NOT NULL AND u.avatar <> '') AS has_avatar "
                "FROM media_comments c JOIN users u ON u.id = c.user_id "
                "WHERE c.post_id = %s ORDER BY c.id ASC LIMIT %s",
                (int(post_id), int(limit)), fetch="all") or []
@@ -1516,3 +1636,27 @@ def delete_post(post_id):
     run("DELETE FROM media_comments WHERE post_id = %s", (int(post_id),))
     run("DELETE FROM media_likes WHERE post_id = %s", (int(post_id),))
     run("DELETE FROM media_posts WHERE id = %s", (int(post_id),))
+
+
+# --------------------------------------------------------------------------- #
+# the daily wheel: one spin per account per day, decided on the server
+# --------------------------------------------------------------------------- #
+def last_wheel_spin(user_id):
+    return run("SELECT id, prize_key, prize_label, points, created_at FROM wheel_spins "
+               "WHERE user_id = %s ORDER BY id DESC LIMIT 1", (int(user_id),), fetch="one")
+
+
+def wheel_spin_save(user_id, prize_key, prize_label, points=0):
+    run("INSERT INTO wheel_spins (user_id, prize_key, prize_label, points, created_at) "
+        "VALUES (%s, %s, %s, %s, %s)",
+        (int(user_id), str(prize_key or "")[:40], str(prize_label or "")[:80],
+         int(points or 0), now()))
+    row = run("SELECT MAX(id) AS id FROM wheel_spins WHERE user_id = %s", (int(user_id),),
+              fetch="one") or {}
+    return int(row.get("id") or 0)
+
+
+def wheel_recent(limit=40):
+    return run("SELECT w.id, w.prize_label, w.points, w.created_at, u.username "
+               "FROM wheel_spins w LEFT JOIN users u ON u.id = w.user_id "
+               "ORDER BY w.id DESC LIMIT %s", (int(limit),), fetch="all") or []

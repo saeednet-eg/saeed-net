@@ -60,10 +60,47 @@ def is_admin_user(user):
     return bool(user and int(user.get("is_admin") or 0))
 
 
+CHECK_BLUE = (
+    '<svg class="vbadge" viewBox="0 0 24 24" width="15" height="15" role="img" '
+    'aria-label="حساب متحقق"><circle cx="12" cy="12" r="10" fill="#2f80ed"/>'
+    '<path d="M7.4 12.4l3.1 3.1 6.1-6.6" fill="none" stroke="#fff" stroke-width="2.3" '
+    'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+)
+CHECK_GREY = (
+    '<svg class="vbadge" viewBox="0 0 24 24" width="15" height="15" role="img" '
+    'aria-label="توثيق مبدئي"><circle cx="12" cy="12" r="10" fill="#5c5c5c"/>'
+    '<path d="M7.4 12.4l3.1 3.1 6.1-6.6" fill="none" stroke="#fff" stroke-width="2.3" '
+    'stroke-linecap="round" stroke-linejoin="round"/></svg>'
+)
+
+
 def vbadge(flag):
     """The little verified seal, only when the account has it."""
     from markupsafe import Markup
     return Markup(VBADGE_SVG) if flag else Markup("")
+
+
+def ubadge(row):
+    """Every mark an account can carry: blue check, grey check, or the paid seal."""
+    from markupsafe import Markup
+    if not row:
+        return Markup("")
+    kind = str(row.get("check_kind") or "").strip().lower()
+    if kind == "blue":
+        return Markup(CHECK_BLUE)
+    if kind == "grey":
+        return Markup(CHECK_GREY)
+    if int(row.get("badge") or 0):
+        return Markup(VBADGE_SVG)
+    return Markup("")
+
+
+def at_name(row):
+    """@handle when the account has one, the plain username otherwise."""
+    if not row:
+        return ""
+    return "@" + (row.get("handle") or row.get("username") or "")
+
 
 BASE_TMP = Path(os.environ.get("DOWNLOAD_DIR") or (Path(os.environ.get("TMPDIR") or "/tmp") / "saeed-net"))
 BASE_TMP.mkdir(parents=True, exist_ok=True)
@@ -83,6 +120,8 @@ PLAYLIST_MAX = int(os.environ.get("PLAYLIST_MAX", "20"))             # videos pe
 
 app = Flask(__name__)
 app.jinja_env.globals["vbadge"] = vbadge
+app.jinja_env.globals["ubadge"] = ubadge
+app.jinja_env.globals["at_name"] = at_name
 app.config["JSON_AS_ASCII"] = False
 # keep the app's own info lines (alerts) in the server log
 import logging  # noqa: E402
@@ -1707,8 +1746,34 @@ def account():
     invite["pending_egp"] = ("%g" % float(pending.get("egp") or 0)) if pending else ""
     invite["egp"] = "%g" % store.points_to_egp(invite["points"])
     token = csrf_token()
+    profile = {}
+    try:
+        profile = store.user_by_id(user["id"]) or {}
+    except Exception:  # noqa: BLE001
+        profile = {}
+    hmsg = (request.args.get("handle") or "").strip()
+    pmsg = (request.args.get("photo") or "").strip()
+    handle_text = {
+        "ok": "تمام، اليوزرنيم بقى بتاعك.",
+        "once": "اليوزرنيم بيتحدد مرة واحدة بس، ومش بيتغير.",
+        "taken": "اليوزرنيم ده محجوز لحساب تاني، جرّب غيره.",
+        "name_taken": "اليوزرنيم ده اسم حساب موجود بالفعل، جرّب غيره.",
+        "reserved": "اليوزرنيم ده محجوز للموقع، جرّب غيره.",
+        "bad": "اليوزرنيم لازم حروف إنجليزي صغيرة أو أرقام أو _ من 3 لـ 20 حرف.",
+        "csrf": "الصفحة قدّمت، جرّب تاني.",
+    }.get(hmsg, "")
+    photo_text = {
+        "saved": "الصورة اتحدثت.",
+        "removed": "الصورة اتشالت.",
+        "big": "الصورة كبيرة، خليها تحت 2 ميجا.",
+        "type": "الملف لازم يكون صورة PNG أو JPG أو WEBP.",
+        "empty": "اختار صورة الأول.",
+        "error": "حصلت مشكلة، جرّب تاني.",
+    }.get(pmsg, "")
     html = render_template("account.html", app_name=APP_NAME, username=user["username"],
-                           history=rows, csrf=token, invite=invite)
+                           history=rows, csrf=token, invite=invite, profile=profile,
+                           msg_handle=hmsg, msg_handle_text=handle_text,
+                           msg_photo=pmsg, msg_photo_text=photo_text)
     resp = make_response(html)
     resp.set_cookie(CSRF_COOKIE, token, max_age=60 * 60 * 6,
                     httponly=True, secure=True, samesite="Lax", path="/")
@@ -2000,9 +2065,13 @@ def admin_badge_action():
     target = store.user_by_id(uid)
     if not target:
         return redirect("/admin")
-    flag = 1 if (request.form.get("action") or "") == "grant" else 0
+    action = (request.form.get("action") or "").strip()
+    kind = (request.form.get("kind") or "").strip().lower()
     try:
-        store.set_badge(uid, flag)
+        if kind in ("blue", "grey"):
+            store.set_check(uid, kind if action == "grant" else "")
+        else:
+            store.set_badge(uid, 1 if action == "grant" else 0)
     except Exception as exc:  # noqa: BLE001
         app.logger.warning("badge set failed: %s", exc)
     back = (request.form.get("back") or "").strip()
@@ -2448,8 +2517,301 @@ def admin_post_action():
 
 
 # --------------------------------------------------------------------------- #
+# the daily luck wheel: one spin a day, the prize is decided here, not in the page
+# --------------------------------------------------------------------------- #
+WHEEL_DEFAULT = [
+    {"key": "none", "label": "حظ أوفر", "kind": "none", "points": 0, "weight": 35},
+    {"key": "p5", "label": "5 نقاط", "kind": "points", "points": 5, "weight": 31},
+    {"key": "p10", "label": "10 نقاط", "kind": "points", "points": 10, "weight": 20},
+    {"key": "p25", "label": "25 نقطة", "kind": "points", "points": 25, "weight": 10},
+    {"key": "p50", "label": "50 نقطة", "kind": "points", "points": 50, "weight": 3},
+    {"key": "p100", "label": "100 نقطة", "kind": "points", "points": 100, "weight": 0.5},
+    {"key": "p1000", "label": "1000 نقطة", "kind": "points", "points": 1000, "weight": 0.05},
+    {"key": "blue", "label": "توثيق أزرق", "kind": "check", "points": 0, "weight": 0.4},
+]
+WHEEL_COOLDOWN_HOURS = 24
+
+
+def wheel_prizes():
+    """The owner can change the weights from the admin; the shape stays ours."""
+    raw = ""
+    try:
+        raw = store.get_setting("wheel_prizes", "") or ""
+    except Exception:  # noqa: BLE001
+        raw = ""
+    if raw:
+        try:
+            data = json.loads(raw)
+            out = []
+            for item in data:
+                base = next((d for d in WHEEL_DEFAULT if d["key"] == item.get("key")), None)
+                if not base:
+                    continue
+                out.append({**base, "weight": max(0.0, float(item.get("weight") or 0))})
+            if out and sum(x["weight"] for x in out) > 0:
+                return out
+        except (ValueError, TypeError):
+            pass
+    return [dict(x) for x in WHEEL_DEFAULT]
+
+
+def wheel_next_at(last):
+    """When the next spin is allowed, or None when it is ready now."""
+    if not last:
+        return None
+    stamp = str(last.get("created_at") or "")
+    try:
+        when = datetime.datetime.fromisoformat(stamp)
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    ready = when + datetime.timedelta(hours=WHEEL_COOLDOWN_HOURS)
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    return ready if ready > now_utc else None
+
+
+def wheel_pick():
+    """Server-side draw over the owner's weights, to the thousandth of a percent."""
+    prizes = wheel_prizes()
+    total = sum(p["weight"] for p in prizes)
+    if total <= 0:
+        return prizes[0]
+    roll = secrets.randbelow(1000000) / 1000000.0 * total
+    upto = 0.0
+    for p in prizes:
+        upto += p["weight"]
+        if roll < upto:
+            return p
+    return prizes[-1]
+
+
+def wheel_slices(prizes):
+    """The drawing is done here so the page only prints paths."""
+    import math
+    n = len(prizes) or 1
+    seg = 360.0 / n
+    out = []
+    for i, p in enumerate(prizes):
+        a0 = math.radians(i * seg)
+        a1 = math.radians((i + 1) * seg)
+        d = ("M100,100 L%.2f,%.2f A95,95 0 0,1 %.2f,%.2f Z"
+             % (100 + 95 * math.cos(a0), 100 + 95 * math.sin(a0),
+                100 + 95 * math.cos(a1), 100 + 95 * math.sin(a1)))
+        out.append({"d": d, "fill": "#141414" if i % 2 == 0 else "#1b1b1b", "label": p["label"]})
+    return out
+
+
+@app.get("/wheel")
+def wheel_page():
+    user = current_user()
+    if not user:
+        return redirect("/login?next=/wheel")
+    last = None
+    try:
+        last = store.last_wheel_spin(user["id"])
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("wheel state failed: %s", exc)
+    ready_at = wheel_next_at(last)
+    t = csrf_token()
+    return csrf_page(render_template("wheel.html", app_name=APP_NAME, me=user,
+                                     prizes=wheel_prizes(), slices=wheel_slices(wheel_prizes()), last=last,
+                                     ready_at=(ready_at.strftime("%H:%M") if ready_at else ""),
+                                     ready_day=(ready_at.strftime("%d/%m") if ready_at else ""),
+                                     can_spin=(ready_at is None), csrf=t), t)
+
+
+@app.post("/api/wheel/spin")
+def api_wheel_spin():
+    user = current_user()
+    if not user:
+        return jsonify({"ok": False, "error": "لازم تدخل الأول عشان تلف العجلة."}), 401
+    last = None
+    try:
+        last = store.last_wheel_spin(user["id"])
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("wheel state failed: %s", exc)
+    ready_at = wheel_next_at(last)
+    if ready_at is not None:
+        return jsonify({"ok": False, "cooldown": True,
+                        "error": "لفّيت العجلة النهاردة. جرّب تاني بكرة %s."
+                                 % ready_at.strftime("%H:%M"),
+                        "ready_at": ready_at.isoformat()}), 429
+    prize = wheel_pick()
+    extra = ""
+    try:
+        if prize["kind"] == "points" and prize["points"]:
+            left = store.add_points(user["id"], prize["points"], "عجلة الحظ", "wheel")
+            extra = "رصيدك بقى %d نقطة" % left
+        elif prize["kind"] == "theme":
+            owned = store.owned_themes(user["id"])
+            pick = next((t for t in THEMES if t["price"] > 0 and t["id"] not in owned), None)
+            if pick:
+                store.run("INSERT INTO unlocks (user_id, theme_id, created_at) VALUES (%s, %s, %s)",
+                          (user["id"], pick["id"], store.now()))
+                prize = {**prize, "label": "شكل %s" % pick["name"]}
+                extra = "الشكل بقى في المتجر بتاعك"
+            else:
+                left = store.add_points(user["id"], 25, "عجلة الحظ (بدل شكل)", "wheel")
+                prize = {**prize, "label": "25 نقطة بدل الشكل"}
+                extra = "عندك كل الأشكال خلاص"
+        elif prize["kind"] == "check":
+            store.set_check(user["id"], "blue")
+            extra = "بقى عندك توثيق أزرق على حسابك"
+        store.wheel_spin_save(user["id"], prize["key"], prize["label"], prize.get("points") or 0)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("wheel save failed: %s", exc)
+        return jsonify({"ok": False, "error": "حصلت مشكلة، جرّب تاني."}), 500
+    app.logger.info("wheel spin: user %s won %s", user["id"], prize["key"])
+    return jsonify({"ok": True, "key": prize["key"], "label": prize["label"],
+                    "kind": prize["kind"], "points": prize.get("points") or 0,
+                    "note": extra})
+
+
+@app.get("/admin/wheel")
+@admin_required
+def admin_wheel():
+    rows = []
+    try:
+        rows = store.wheel_recent(40)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("wheel log failed: %s", exc)
+    for r in rows:
+        r["when"] = str(r.get("created_at") or "")[:16].replace("T", " ")
+    prizes = wheel_prizes()
+    total = sum(p["weight"] for p in prizes) or 1
+    for p in prizes:
+        p["pct"] = round(p["weight"] * 100.0 / total, 1)
+    t = csrf_token()
+    return csrf_page(render_template("admin_wheel.html", app_name=APP_NAME, prizes=prizes,
+                                     rows=rows, me=g.user, csrf=t), t)
+
+
+@app.post("/admin/wheel")
+@admin_required
+def admin_wheel_save():
+    if not csrf_ok():
+        return redirect("/admin/wheel")
+    out = []
+    for p in WHEEL_DEFAULT:
+        try:
+            w = round(float(request.form.get("w_" + p["key"]) or 0), 2)
+        except ValueError:
+            w = p["weight"]
+        out.append({"key": p["key"], "weight": max(0.0, min(1000.0, w))})
+    try:
+        store.set_setting("wheel_prizes", json.dumps(out))
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("wheel save failed: %s", exc)
+    return redirect("/admin/wheel")
+
+
+# --------------------------------------------------------------------------- #
+# the account's public face: one handle, a picture and a cover
+# --------------------------------------------------------------------------- #
+PHOTO_MAX_BYTES = 2 * 1024 * 1024
+PHOTO_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
+
+
+@app.post("/account/handle")
+def account_set_handle():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    if not csrf_ok():
+        return redirect("/account?handle=csrf")
+    why = store.set_handle(user["id"], request.form.get("handle") or "")
+    return redirect("/account?handle=" + quote(why) + "#me")
+
+
+@app.post("/account/photo")
+def account_photo():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    if not csrf_ok():
+        return redirect("/account?photo=csrf")
+    which = "cover" if (request.form.get("which") or "") == "cover" else "avatar"
+    action = (request.form.get("action") or "save").strip()
+    if action == "remove":
+        try:
+            store.clear_photo(user["id"], which)
+        except Exception as exc:  # noqa: BLE001
+            app.logger.warning("photo clear failed: %s", exc)
+            return redirect("/account?photo=error#me")
+        return redirect("/account?photo=removed#me")
+    up = request.files.get("file")
+    if not up or not up.filename:
+        return redirect("/account?photo=empty#me")
+    raw = up.read(PHOTO_MAX_BYTES + 1)
+    if len(raw) > PHOTO_MAX_BYTES:
+        return redirect("/account?photo=big#me")
+    mime = (up.mimetype or "").lower()
+    if mime not in PHOTO_TYPES:
+        # trust the bytes, not the header the browser sent
+        if raw[:8] == b"\x89PNG\r\n\x1a\n":
+            mime = "image/png"
+        elif raw[:3] == b"\xff\xd8\xff":
+            mime = "image/jpeg"
+        elif raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+            mime = "image/webp"
+    if mime not in PHOTO_TYPES or len(raw) < 64:
+        return redirect("/account?photo=type#me")
+    data = "data:%s;base64,%s" % (mime, base64.b64encode(raw).decode("ascii"))
+    try:
+        store.set_photo(user["id"], which, data)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("photo save failed: %s", exc)
+        return redirect("/account?photo=error#me")
+    return redirect("/account?photo=saved#me")
+
+
+def _photo_response(uid, which):
+    try:
+        data = store.get_photo(uid, which)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("photo read failed: %s", exc)
+        data = ""
+    if not data or "," not in data:
+        return _blank_pixel()
+    head, b64 = data.split(",", 1)
+    mime = head[5:].split(";")[0] if head.startswith("data:") else "image/png"
+    try:
+        blob = base64.b64decode(b64)
+    except (ValueError, TypeError):
+        return _blank_pixel()
+    resp = make_response(blob)
+    resp.headers["Content-Type"] = mime
+    resp.headers["Cache-Control"] = "public, max-age=60"
+    return resp
+
+
+def _blank_pixel():
+    resp = make_response(base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
+    resp.headers["Content-Type"] = "image/png"
+    resp.headers["Cache-Control"] = "public, max-age=300"
+    return resp
+
+
+@app.get("/avatar/<int:uid>.png")
+def avatar_img(uid):
+    return _photo_response(uid, "avatar")
+
+
+@app.get("/cover/<int:uid>.png")
+def cover_img(uid):
+    return _photo_response(uid, "cover")
+
+
+# --------------------------------------------------------------------------- #
 # public profiles and following
 # --------------------------------------------------------------------------- #
+@app.get("/@<name>")
+def profile_handle(name):
+    return redirect("/u/" + quote(name))
+
+
 @app.get("/u/<name>")
 def profile_page(name):
     me = current_user()
@@ -3142,6 +3504,7 @@ SECTIONS = [
     ("notifications", "الإشعارات", ("/notifications", "/api/notices/")),
     ("posts", "المحتوى (رفع الفيديوهات والتعليقات)", ("/posts",)),
     ("sticker", "الستيكر الصوتي", ("/api/sticker",)),
+    ("wheel", "عجلة الحظ اليومية", ("/wheel", "/api/wheel")),
 ]
 SECTION_BY_NAME = {s[0]: s for s in SECTIONS}
 
