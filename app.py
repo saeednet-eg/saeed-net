@@ -2143,6 +2143,64 @@ def qr_page():
                                      site_url=request.host_url.rstrip("/"), csrf=t), t)
 
 
+# --------------------------------------------------------------------------- #
+# public profiles and following
+# --------------------------------------------------------------------------- #
+@app.get("/u/<name>")
+def profile_page(name):
+    me = current_user()
+    target = None
+    try:
+        target = store.user_by_username(name)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("profile lookup failed: %s", exc)
+    if not target:
+        return render_template("profile_missing.html", app_name=APP_NAME), 404
+    followers, following = (0, 0)
+    try:
+        followers, following = store.follow_counts(target["id"])
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("follow counts failed: %s", exc)
+    following_them = False
+    if me:
+        try:
+            following_them = store.is_following(me["id"], target["id"])
+        except Exception:  # noqa: BLE001
+            following_them = False
+    t = csrf_token()
+    return csrf_page(render_template("profile.html", app_name=APP_NAME, u=target,
+                                     followers=followers, following=following,
+                                     following_them=following_them, me=me,
+                                     is_me=bool(me and me["id"] == target["id"]),
+                                     csrf=t), t)
+
+
+@app.post("/u/<name>/follow")
+def profile_follow(name):
+    me = current_user()
+    if not me:
+        return redirect("/login")
+    if not csrf_ok():
+        return redirect("/u/" + quote(name))
+    target = store.user_by_username(name)
+    if target and target["id"] != me["id"]:
+        store.follow(me["id"], target["id"])
+    return redirect("/u/" + quote(name))
+
+
+@app.post("/u/<name>/unfollow")
+def profile_unfollow(name):
+    me = current_user()
+    if not me:
+        return redirect("/login")
+    if not csrf_ok():
+        return redirect("/u/" + quote(name))
+    target = store.user_by_username(name)
+    if target and target["id"] != me["id"]:
+        store.unfollow(me["id"], target["id"])
+    return redirect("/u/" + quote(name))
+
+
 @app.get("/leaderboard")
 def leaderboard_page():
     user = current_user()
@@ -2154,8 +2212,14 @@ def leaderboard_page():
         board = store.leaderboard(cur)
     except Exception as exc:  # noqa: BLE001
         app.logger.warning("leaderboard failed: %s", exc)
+    counts = {}
+    try:
+        counts = store.follow_counts_map([r["user_id"] for r in board])
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("follow counts failed: %s", exc)
     for i, row in enumerate(board):
         row["rank"] = i + 1
+        row["followers"], row["following"] = counts.get(row["user_id"], (0, 0))
         row["bonus"] = LB_BONUS[i] if i < len(LB_BONUS) else 0
         row["me"] = bool(user and row["user_id"] == user["id"])
     prev = prev_month_key()

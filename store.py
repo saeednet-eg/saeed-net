@@ -155,6 +155,11 @@ def init():
     run(f"CREATE TABLE IF NOT EXISTS password_resets ("
         f"id {idcol}, user_id INTEGER NOT NULL, phone TEXT, created_at TEXT NOT NULL, "
         "status TEXT NOT NULL, token TEXT, token_expires_at TEXT, used_at TEXT)")
+    run(f"CREATE TABLE IF NOT EXISTS follows ("
+        f"id {idcol}, follower_id INTEGER NOT NULL, following_id INTEGER NOT NULL, "
+        "created_at TEXT NOT NULL)")
+    run("CREATE UNIQUE INDEX IF NOT EXISTS follows_pair_idx "
+        "ON follows (follower_id, following_id)")
     run(f"CREATE TABLE IF NOT EXISTS reset_ips ("
         f"id {idcol}, ip TEXT, created_at TEXT NOT NULL)")
     run(f"CREATE TABLE IF NOT EXISTS otp_codes ("
@@ -251,6 +256,17 @@ def find_user(username):
                "COALESCE(points,0) AS points, COALESCE(active_theme,'') AS active_theme "
                "FROM users WHERE username = %s",
                ((username or "").strip().lower(),), fetch="one")
+
+
+def user_by_username(name):
+    """A public profile row, matched case-insensitively like sign-in."""
+    nm = (name or "").strip()
+    if not nm:
+        return None
+    return run("SELECT id, username, COALESCE(badge,0) AS badge, "
+               "COALESCE(is_admin,0) AS is_admin, COALESCE(points,0) AS points, "
+               "created_at FROM users WHERE LOWER(username) = LOWER(%s) LIMIT 1",
+               (nm,), fetch="one")
 
 
 def count_users():
@@ -1295,3 +1311,66 @@ def reset_ip_note(ip):
     addr = str(ip or "").strip()
     if addr:
         run("INSERT INTO reset_ips (ip, created_at) VALUES (%s, %s)", (addr, now()))
+
+
+# --------------------------------------------------------------------------- #
+# following: who watches whom
+# --------------------------------------------------------------------------- #
+def follow(follower_id, following_id):
+    a, b = int(follower_id), int(following_id)
+    if not a or not b or a == b:
+        return False
+    try:
+        run("INSERT INTO follows (follower_id, following_id, created_at) "
+            "VALUES (%s, %s, %s)", (a, b, now()))
+    except Exception:  # noqa: BLE001 - already following
+        return False
+    return True
+
+
+def unfollow(follower_id, following_id):
+    run("DELETE FROM follows WHERE follower_id = %s AND following_id = %s",
+        (int(follower_id), int(following_id)))
+
+
+def is_following(follower_id, following_id):
+    if not follower_id or not following_id:
+        return False
+    row = run("SELECT id FROM follows WHERE follower_id = %s AND following_id = %s LIMIT 1",
+              (int(follower_id), int(following_id)), fetch="one")
+    return bool(row)
+
+
+def follow_counts(user_id):
+    row = run("SELECT "
+              "(SELECT COUNT(*) FROM follows WHERE following_id = %s) AS followers, "
+              "(SELECT COUNT(*) FROM follows WHERE follower_id = %s) AS following",
+              (int(user_id), int(user_id)), fetch="one") or {}
+    return int(row.get("followers") or 0), int(row.get("following") or 0)
+
+
+def follow_counts_map(user_ids):
+    """{user_id: (followers, following)} in one query, for lists."""
+    ids = [int(u) for u in (user_ids or []) if u]
+    if not ids:
+        return {}
+    marks = ",".join(["%s"] * len(ids))
+    rows = run("SELECT u AS user_id, "
+               "(SELECT COUNT(*) FROM follows WHERE following_id = u) AS followers, "
+               "(SELECT COUNT(*) FROM follows WHERE follower_id = u) AS following "
+               "FROM (VALUES " + ",".join(["(%s)"] * len(ids)) + ") AS t(u)",
+               tuple(ids + ids), fetch="all") or []
+    return {int(r["user_id"]): (int(r.get("followers") or 0), int(r.get("following") or 0))
+            for r in rows}
+
+
+def followers_of(user_id, limit=50):
+    return run("SELECT u.id, u.username, COALESCE(u.badge,0) AS badge FROM follows f "
+               "JOIN users u ON u.id = f.follower_id WHERE f.following_id = %s "
+               "ORDER BY f.id DESC LIMIT %s", (int(user_id), int(limit)), fetch="all") or []
+
+
+def following_of(user_id, limit=50):
+    return run("SELECT u.id, u.username, COALESCE(u.badge,0) AS badge FROM follows f "
+               "JOIN users u ON u.id = f.following_id WHERE f.follower_id = %s "
+               "ORDER BY f.id DESC LIMIT %s", (int(user_id), int(limit)), fetch="all") or []

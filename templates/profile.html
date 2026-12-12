@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>{{ app_name }} — {{ u.username }}</title>
+<style>
+  :root{--bg:#000;--card:#0a0a0a;--card2:#111;--line:#171717;--txt:#fff;--muted:#8b8b8b;--dim:#6f6f6f;--accent:#c9f24d;--radius:10px}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--txt);min-height:100vh;font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+       font-size:16px;line-height:1.6;padding:18px 14px 40px;display:flex;flex-direction:column;align-items:center}
+  .wrap{width:100%;max-width:560px}
+  header{display:flex;align-items:center;gap:10px;margin:6px 0 16px}
+  .logo{width:38px;height:38px;border-radius:10px;flex:0 0 auto;object-fit:cover}
+  h1{font-size:20px;margin:0;font-weight:800}
+  .sub{color:var(--muted);font-size:12.5px;margin:2px 0 0}
+  a.back{font-size:13px;color:#9a9a9a;text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:7px 12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:13px}
+  .who{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .nm{font-size:19px;font-weight:800}
+  .vbadge{display:inline-block;vertical-align:-2px;margin-inline-start:5px}
+  .nums{display:flex;gap:18px;margin-top:12px}
+  .nums div{font-size:13px;color:var(--muted)}
+  .nums b{display:block;font-size:19px;color:var(--txt);font-weight:900;direction:ltr}
+  .btn{display:flex;align-items:center;justify-content:center;width:100%;margin-top:14px;padding:13px 16px;border-radius:14px;
+       border:none;background:var(--accent);color:#0a0a0a;font-size:15px;font-weight:800;font-family:inherit;cursor:pointer;text-decoration:none}
+  .btn.ghost{background:var(--card2);color:var(--txt);border:1px solid var(--line);font-weight:700}
+  .foot{color:var(--dim);font-size:11.5px;text-align:center;margin-top:8px}
+  .empty{color:var(--muted);font-size:13px;padding:8px 0}
+</style>
+<link rel="stylesheet" href="/theme.css?v={{ theme_v }}">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/logo.svg" alt="{{ app_name }}">
+    <div style="flex:1">
+      <h1>الملف الشخصي</h1>
+      <p class="sub">صفحة {{ u.username }} على {{ app_name }}</p>
+    </div>
+    <a class="back" href="/leaderboard">المتصدرين</a>
+  </header>
+
+  <div class="card">
+    <div class="who">
+      <span class="nm">{{ u.username }}{{ vbadge(u.badge) }}</span>
+      {% if is_me %}<span class="sub">(إنت)</span>{% endif %}
+    </div>
+    <div class="nums">
+      <div><b id="followers">{{ followers }}</b> متابع</div>
+      <div><b id="following">{{ following }}</b> بيتابع</div>
+    </div>
+    {% if me and not is_me %}
+      {% if following_them %}
+      <form method="post" action="/u/{{ u.username|urlencode }}/unfollow" style="margin:0">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="btn ghost" type="submit">إلغاء المتابعة</button>
+      </form>
+      {% else %}
+      <form method="post" action="/u/{{ u.username|urlencode }}/follow" style="margin:0">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="btn" type="submit">متابعة</button>
+      </form>
+      {% endif %}
+    {% elif not me %}
+      <a class="btn" href="/login?next=/u/{{ u.username|urlencode }}">ادخل عشان تتابعه</a>
+    {% endif %}
+  </div>
+
+  <p class="foot">الحسابات اللي بتتابعها هتلاقيها في حسابك.</p>
+</div>
+</body>
+</html>

@@ -62,7 +62,8 @@
       {% for row in board %}
       <div class="row{% if row.me %} me{% endif %}">
         <span class="rk">{{ row.rank }}</span>
-        <span class="nm">{{ row.name }}{{ vbadge(row.badge) }}{% if row.me %} (إنت){% endif %}</span>
+        <span class="nm"><a href="/u/{{ row.name|urlencode }}" style="color:inherit;text-decoration:none">{{ row.name }}</a>{{ vbadge(row.badge) }}{% if row.me %} (إنت){% endif %}
+          <span style="color:var(--dim);font-size:11.5px;font-weight:600;margin-inline-start:6px">{{ row.followers }} متابع</span></span>
         <span class="inv">{{ row.invites }} دعوة</span>
         <span class="bn">+{{ row.bonus }}</span>
       </div>
