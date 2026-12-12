@@ -107,6 +107,11 @@
     </div>
     {% if has_badge %}
       <button class="btn off" type="button" disabled>حسابك موثّق</button>
+    {% elif owner %}
+      <form method="post" action="/store/badge" style="margin:0">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="btn" type="submit">وثّق حسابي — مجاني للمالك</button>
+      </form>
     {% else %}
       <div id="badgeStep1">
         <button class="btn" type="button" id="badgeAsk">وثّق حسابي بـ {{ badge_price }} نقطة</button>
@@ -137,6 +142,7 @@
           {% if l.active %}شغال دلوقتي
           {% elif l.free %}مجاني
           {% elif l.owned %}مفتوح عندك
+          {% elif owner %}مجاني للمالك
           {% else %}{{ l.price }} نقطة{% endif %}
         </div>
       </div>
@@ -153,7 +159,7 @@
           <form method="post" action="/store/buy" style="margin:0">
             <input type="hidden" name="csrf" value="{{ csrf }}">
             <input type="hidden" name="theme_id" value="{{ l.id }}">
-            <button class="btn" type="submit">افتح بـ {{ l.price }}</button>
+            <button class="btn" type="submit">{{ 'افتح' if owner else ('افتح بـ ' ~ l.price) }}</button>
           </form>
         {% endif %}
       </div>

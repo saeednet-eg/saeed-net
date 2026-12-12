@@ -44,6 +44,11 @@ VBADGE_SVG = (
 )
 
 
+def is_admin_user(user):
+    """The owner's bypass is decided here, from the database role, never the form."""
+    return bool(user and int(user.get("is_admin") or 0))
+
+
 def vbadge(flag):
     """The little verified seal, only when the account has it."""
     from markupsafe import Markup
@@ -1675,6 +1680,7 @@ def store_page():
     token = csrf_token()
     return csrf_page(render_template("store.html", app_name=APP_NAME, looks=looks,
                                      has_badge=has_badge, badge_price=BADGE_PRICE,
+                                     owner=is_admin_user(user),
                                      points=int(user.get("points") or 0),
                                      invite_code=user.get("invite_code") or "",
                                      per=store.invite_points(), msg=msg, csrf=token), token)
@@ -1702,7 +1708,8 @@ def store_buy():
         store.set_active_theme(user["id"], tid)
         return redirect("/store?msg=bought")
     try:
-        ok, why, _left = store.unlock_theme(user["id"], tid, t["price"])
+        ok, why, _left = store.unlock_theme(user["id"], tid, t["price"],
+                                            free=is_admin_user(full))
     except Exception as exc:  # noqa: BLE001
         app.logger.warning("unlock failed: %s", exc)
         return redirect("/store?msg=error")
@@ -1723,7 +1730,7 @@ def store_badge_buy():
     if not csrf_ok():
         return redirect("/store?msg=csrf")
     try:
-        ok, why, _left = store.buy_badge(user["id"], BADGE_PRICE)
+        ok, why, _left = store.buy_badge(user["id"], BADGE_PRICE, free=is_admin_user(user))
     except Exception as exc:  # noqa: BLE001
         app.logger.warning("badge buy failed: %s", exc)
         return redirect("/store?msg=error")

@@ -466,13 +466,23 @@ def owned_themes(user_id):
     return {r["theme_id"] for r in rows}
 
 
-def unlock_theme(user_id, theme_id, price):
-    """Spend points on a look. Returns (ok, message_key, points_left)."""
+def unlock_theme(user_id, theme_id, price, free=False):
+    """Spend points on a look. Returns (ok, message_key, points_left).
+
+    free=True is the owner's bypass: the look is opened without touching the
+    balance and without writing a ledger row, so nothing becomes withdrawable.
+    """
     theme_id = (theme_id or "").strip()
     if not theme_id:
         return False, "unknown", 0
     if theme_id in owned_themes(user_id):
         return False, "owned", 0
+    if free:
+        run("INSERT INTO unlocks (user_id, theme_id, created_at) VALUES (%s, %s, %s)",
+            (user_id, theme_id, now()))
+        row = run("SELECT COALESCE(points,0) AS points FROM users WHERE id = %s",
+                  (user_id,), fetch="one") or {}
+        return True, "ok", int(row.get("points") or 0)
     row = run("SELECT COALESCE(points,0) AS points FROM users WHERE id = %s",
               (user_id,), fetch="one") or {}
     have = int(row.get("points") or 0)
@@ -498,13 +508,20 @@ def set_badge(user_id, flag=1):
         (1 if flag else 0, int(user_id)))
 
 
-def buy_badge(user_id, price):
-    """One-time purchase that stays. Returns (ok, why, points_left)."""
+def buy_badge(user_id, price, free=False):
+    """One-time purchase that stays. Returns (ok, why, points_left).
+
+    free=True is the owner's bypass: the badge is granted with no charge and no
+    ledger row.
+    """
     row = run("SELECT COALESCE(points,0) AS points, COALESCE(badge,0) AS badge "
               "FROM users WHERE id = %s", (int(user_id),), fetch="one") or {}
     have = int(row.get("points") or 0)
     if int(row.get("badge") or 0):
         return False, "badge_owned", have
+    if free:
+        run("UPDATE users SET badge = 1 WHERE id = %s", (int(user_id),))
+        return True, "ok", have
     if have < int(price):
         return False, "poor", have
     left = add_points(int(user_id), -int(price), "توثيق الحساب", "shop")
