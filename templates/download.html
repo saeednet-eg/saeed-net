@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <meta name="robots" content="index, follow">
-<title>{{ app_name }} — تحميل التطبيق للأندرويد</title>
+<title>{{ app_name }} — تحميل التطبيقات</title>
 <style>
   :root{--bg:#000;--txt:#fff;--muted:#8b8b8b;--dim:#6f6f6f;--line:#171717;--accent:#c9f24d}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -44,7 +44,7 @@
     <img class="logo" src="/logo.svg" alt="{{ app_name }}">
     <div>
       <h1>{{ app_name }}</h1>
-      <p class="sub">تطبيق الأندرويد — تحميل فيديو وصوت من أي موقع</p>
+      <p class="sub">تطبيقات {{ app_name }} — أندرويد وويندوز</p>
     </div>
   </header>
 
@@ -58,7 +58,26 @@
 
   <a class="btn" href="/download/{{ apk }}" download>حمّل ملف التطبيق (APK)</a>
 
-  <h2>طريقة التثبيت</h2>
+  <h2>نسخة ويندوز</h2>
+  <div class="hero" style="border-top:none;padding-top:0">
+    <img class="big" src="/static/icon-512.png" alt="{{ app_name }}">
+    <div>
+      <div style="font-size:17px;font-weight:800">{{ app_name }} لويندوز</div>
+      <div class="facts">v{{ win_version }} · {{ win_size }} · Windows 10/11 · ملف واحد</div>
+    </div>
+  </div>
+  <a class="btn" href="{{ win_url }}" rel="noopener">حمّل نسخة ويندوز (exe)</a>
+  <p class="facts" style="margin-top:10px">
+    مفيش Python ولا ffmpeg محتاجين على الجهاز — كله جوه الملف.
+    شغّله، وهيفتح المتصفح لوحده على 127.0.0.1، والملفات بتنزل في مجلد Nzilha جوه AppData.
+  </p>
+  <div class="rows" style="margin-top:12px">
+    <div class="row"><span>الإصدار</span><span>{{ win_version }}</span></div>
+    <div class="row"><span>الحجم</span><span>{{ win_size }}</span></div>
+    <div class="row"><span>رابط الإصدار</span><span>{{ win_release }}</span></div>
+  </div>
+
+  <h2>طريقة تثبيت الأندرويد</h2>
   <ol>
     <li>اضغط زر التحميل فوق، ولو ظهرلك تحذير "الملف من مصدر غير معروف" اختار "تحميل برضه".</li>
     <li>افتح الملف من الإشعار أو من مجلد التنزيلات.</li>

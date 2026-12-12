@@ -2074,6 +2074,13 @@ def admin_withdrawal_action():
 # --------------------------------------------------------------------------- #
 # android package + store pages
 # --------------------------------------------------------------------------- #
+WIN_VERSION = os.environ.get("WIN_VERSION", "1.0.0").strip()
+WIN_SIZE = os.environ.get("WIN_SIZE", "48 MB").strip()
+WIN_REPO = "saeednet-eg/saeed-net"
+WIN_RELEASE = "https://github.com/%s/releases/tag/v%s" % (WIN_REPO, WIN_VERSION)
+WIN_URL = os.environ.get("WIN_URL",
+                         "https://github.com/%s/releases/latest/download/Nzilha.exe" % WIN_REPO)
+
 APK_NAME = "nzilha-1.0.0.apk"
 APK_VERSION = "1.0.0"
 APK_CODE = "1"
@@ -2103,7 +2110,8 @@ def apk_page():
     return render_template("download.html", app_name=APP_NAME, version=APK_VERSION,
                            code=APK_CODE, package=APK_PACKAGE, fingerprint=APK_SHA256,
                            size="1.1 MB", bytes_=APK_BYTES, sha=APK_SHA_FILE,
-                           apk=APK_NAME)
+                           apk=APK_NAME, win_version=WIN_VERSION, win_size=WIN_SIZE,
+                           win_url=WIN_URL, win_release=WIN_RELEASE)
 
 
 @app.get("/download/" + APK_NAME)
