@@ -3698,7 +3698,7 @@ def admin_sections_save():
 
 GUEST_COOKIE = "sn_guest"
 GUEST_PATHS = ("/api/info", "/api/download", "/api/job/", "/api/jobs", "/api/file/",
-               "/api/strip", "/api/sticker")
+               "/api/strip", "/api/sticker", "/api/version")
 
 
 def guest_id():
