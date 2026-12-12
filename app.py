@@ -44,6 +44,17 @@ VBADGE_SVG = (
 )
 
 
+def pro_ok(user_id):
+    """Pro or the owner: the only accounts allowed above FREE_MAX_HEIGHT."""
+    if not user_id:
+        return False
+    try:
+        full = store.user_by_id(user_id) or {}
+    except Exception:  # noqa: BLE001
+        return False
+    return bool(store.plan_active(full) or is_admin_user(full))
+
+
 def is_admin_user(user):
     """The owner's bypass is decided here, from the database role, never the form."""
     return bool(user and int(user.get("is_admin") or 0))
@@ -888,6 +899,7 @@ def janitor():
 # --------------------------------------------------------------------------- #
 TIME_RE = re.compile(r"^\d{1,2}:\d{2}(:\d{2})?$")
 STICKER_MAX_SECONDS = int(os.environ.get("STICKER_MAX_SECONDS", "30") or 30)
+FREE_MAX_HEIGHT = int(os.environ.get("FREE_MAX_HEIGHT", "720") or 720)
 
 
 def seconds_of(stamp):
@@ -3327,17 +3339,25 @@ def api_info():
     if heights:
         top = max(heights)
         top_txt, top_approx = size_text_for(formats, top, best_audio_size, duration)
-        qualities.append({"key": "0", "label": f"أفضل جودة ({top}p)",
+        _u0 = getattr(g, "user", None) or {}
+        _p0 = pro_ok(_u0.get("id"))
+        best_label = f"أفضل جودة ({top}p)" if (_p0 or top <= FREE_MAX_HEIGHT) \
+            else f"أفضل جودة ({FREE_MAX_HEIGHT}p)"
+        qualities.append({"key": "0", "label": best_label,
                           "size": top_txt, "approx": top_approx})
         try:
             cap = int(store.get_setting("max_quality", "1080") or "1080")
         except Exception:  # noqa: BLE001
             cap = 1080
+        _info_user = getattr(g, "user", None) or {}
+        _info_pro = pro_ok(_info_user.get("id"))
         for h in (1080, 720, 480, 360):
             if top >= h and h <= cap:
                 txt, approx = size_text_for(formats, h, best_audio_size, duration)
-                qualities.append({"key": str(h), "label": f"{h}p",
-                                  "size": txt, "approx": approx})
+                item = {"key": str(h), "label": f"{h}p", "size": txt, "approx": approx}
+                if h > FREE_MAX_HEIGHT and not _info_pro:
+                    item["pro"] = True
+                qualities.append(item)
     if has_audio:
         mp3 = 0
         try:
@@ -3535,6 +3555,15 @@ def api_download():
     quality = str(data.get("quality") or "0")
     if quality not in ("0", "audio", "1080", "720", "480", "360", "240"):
         quality = "0"
+    # the high qualities are part of Pro, and this is decided here, not in the page
+    _me = getattr(g, "user", None) or {}
+    _pro = pro_ok(_me.get("id"))
+    if quality.isdigit() and int(quality) > FREE_MAX_HEIGHT and not _pro:
+        return jsonify({"ok": False, "pro": True,
+                        "error": "جودة %sp للمشتركين في Pro. جرّب %sp، أو اشترك من صفحة Pro."
+                                 % (quality, FREE_MAX_HEIGHT)}), 403
+    if quality == "0" and not _pro:
+        quality = str(FREE_MAX_HEIGHT)
 
     kind = "playlist" if data.get("playlist") else "video"
     subs = bool(data.get("subs"))

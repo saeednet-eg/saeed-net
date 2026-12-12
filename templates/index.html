@@ -83,6 +83,10 @@
         cursor:pointer; text-align:right}
   .chip .s{font-size:12.5px; color:#7d7d7d; font-weight:600; direction:ltr}
   .chip.on .n, .chip.on .s{color:var(--accent)}
+  .chip.locked{cursor:default; opacity:.55}
+  .chip.locked .n{color:#8b8b8b}
+  .proNote{margin:10px 0 0; font-size:12.5px; color:#8b8b8b}
+  .proNote a{color:var(--accent); text-decoration:none; font-weight:700}
   .bar{height:3px; border-radius:0; background:#1c1c1c; border:none; overflow:hidden; margin:16px 0 8px}
   .bar > i{display:block; height:100%; width:0%; background:var(--accent); transition:width .35s ease}
   .pRow{display:flex; justify-content:space-between; font-size:12.5px; color:#7d7d7d; margin-top:8px}
@@ -430,9 +434,13 @@ async function getInfo() {
     }
 
     qualitiesEl.innerHTML = "";
+    const oldNote = $("proNote");
+    if (oldNote) oldNote.remove();
+    let lockedSeen = false;
     (d.qualities || [{ key: "0", label: "أفضل جودة", size: "—" }]).forEach((q) => {
       const b = document.createElement("button");
-      b.className = "chip" + (q.key === state.quality ? " on" : "");
+      if (q.pro) lockedSeen = true;
+      b.className = "chip" + (q.key === state.quality ? " on" : "") + (q.pro ? " locked" : "");
       const sizeTxt = q.size && q.size !== "—"
         ? (q.approx ? "~" : "") + q.size
         : "—";
@@ -441,9 +449,15 @@ async function getInfo() {
       nameEl.textContent = q.label;
       const sizeEl = document.createElement("span");
       sizeEl.className = "s";
-      sizeEl.textContent = sizeTxt;
+      sizeEl.textContent = q.pro ? "للمشتركين" : sizeTxt;
       b.appendChild(nameEl);
       b.appendChild(sizeEl);
+      if (q.pro) {
+        b.disabled = true;
+        b.onclick = null;
+        qualitiesEl.appendChild(b);
+        return;
+      }
       b.onclick = () => {
         state.quality = q.key;
         [...qualitiesEl.children].forEach((c) => c.classList.remove("on"));
@@ -451,6 +465,13 @@ async function getInfo() {
       };
       qualitiesEl.appendChild(b);
     });
+    if (lockedSeen) {
+      const note = document.createElement("p");
+      note.className = "proNote";
+      note.id = "proNote";
+      note.innerHTML = 'الجودات الأعلى للمشتركين في Pro. <a href="/pro">شوف Pro</a>';
+      qualitiesEl.appendChild(note);
+    }
     if (state.batch.length > 1) {
       plList.classList.add("hidden");
       thumb.style.display = "none";
