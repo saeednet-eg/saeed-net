@@ -20,7 +20,8 @@
   .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
   .stage{position:relative;width:min(86vw,320px);aspect-ratio:1/1;margin:6px auto 0}
   .wheel{position:absolute;inset:0;border-radius:50%;border:6px solid #1d1d1d;
-         transition:transform 4.2s cubic-bezier(.17,.67,.16,1);transform:rotate(0deg)}
+         transition:transform 4.6s cubic-bezier(.17,.67,.16,1);transform:rotate(0deg);
+         box-shadow:0 0 0 2px rgba(201,242,77,.12) inset}
   .wheel svg{width:100%;height:100%;display:block}
   .pin{position:absolute;top:-6px;left:50%;transform:translateX(-50%);width:0;height:0;
        border-left:11px solid transparent;border-right:11px solid transparent;border-top:18px solid var(--accent);z-index:2}
@@ -56,6 +57,8 @@
         <svg viewBox="0 0 200 200" aria-hidden="true">
           {% for sl in slices %}
           <path d="{{ sl.d }}" fill="{{ sl.fill }}" stroke="#000" stroke-width="0.8"/>
+          <text x="100" y="27" transform="rotate({{ '%.1f' % sl.rot }} 100 100)" text-anchor="middle"
+                font-size="7.4" font-weight="700" fill="#d8d8d8" style="font-family:inherit">{{ sl.short }}</text>
           {% endfor %}
         </svg>
       </div>
@@ -86,7 +89,7 @@ spinBtn && spinBtn.addEventListener("click", async () => {
     const d = await r.json();
     if (!d.ok) { resEl.textContent = d.error || "مش عارف ألف العجلة."; return; }
     const idx = Math.max(0, KEYS.indexOf(d.key));
-    const target = 360 * 5 + (360 - (idx * SEG_DEG + SEG_DEG / 2));
+    const target = 360 * 5 - 90 - (idx * SEG_DEG + SEG_DEG / 2);
     wheelEl.style.transform = "rotate(" + target + "deg)";
     setTimeout(() => {
       resEl.textContent = "مبروك: " + d.label + (d.note ? " — " + d.note : "");

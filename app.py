@@ -2587,10 +2587,11 @@ def wheel_pick():
 
 
 def wheel_slices(prizes):
-    """The drawing is done here so the page only prints paths."""
+    """The drawing is done here so the page only prints paths and labels."""
     import math
     n = len(prizes) or 1
     seg = 360.0 / n
+    tones = ["#161616", "#1e1e1e"]
     out = []
     for i, p in enumerate(prizes):
         a0 = math.radians(i * seg)
@@ -2598,7 +2599,21 @@ def wheel_slices(prizes):
         d = ("M100,100 L%.2f,%.2f A95,95 0 0,1 %.2f,%.2f Z"
              % (100 + 95 * math.cos(a0), 100 + 95 * math.sin(a0),
                 100 + 95 * math.cos(a1), 100 + 95 * math.sin(a1)))
-        out.append({"d": d, "fill": "#141414" if i % 2 == 0 else "#1b1b1b", "label": p["label"]})
+        mid = i * seg + seg / 2.0
+        short = (p.get("label") or "").replace("نقاط", "").replace("نقطة", "").strip() or "؟"
+        if p["key"] == "none":
+            short = "حظ أوفر"
+            fill = "#202020"
+        elif p["key"] == "blue":
+            short = "توثيق"
+            fill = "#1c2b3a"
+        elif p["key"] == "p1000":
+            short = "1000"
+            fill = "#2b2a12"
+        else:
+            fill = tones[i % 2]
+        out.append({"d": d, "fill": fill, "label": p["label"], "short": short,
+                    "rot": mid + 90.0})
     return out
 
 
