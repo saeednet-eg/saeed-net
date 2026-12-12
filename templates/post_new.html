@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>{{ app_name }} — ارفع فيديو</title>
+<style>
+  :root{--bg:#000;--card:#0a0a0a;--card2:#111;--line:#171717;--txt:#fff;--muted:#8b8b8b;--dim:#6f6f6f;--accent:#c9f24d;--radius:10px}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--txt);min-height:100vh;font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+       font-size:16px;line-height:1.6;padding:18px 14px 40px;display:flex;flex-direction:column;align-items:center}
+  .wrap{width:100%;max-width:560px}
+  header{display:flex;align-items:center;gap:10px;margin:6px 0 16px}
+  .logo{width:38px;height:38px;border-radius:10px;flex:0 0 auto;object-fit:cover}
+  h1{font-size:20px;margin:0;font-weight:800}
+  .sub{color:var(--muted);font-size:12.5px;margin:2px 0 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin-bottom:13px}
+  .head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px}
+  .head .nm{font-weight:800;color:var(--txt);text-decoration:none}
+  .head .when{color:var(--dim);font-size:11.5px}
+  .vbadge{display:inline-block;vertical-align:-2px;margin-inline-start:4px}
+  video{width:100%;border-radius:10px;margin-top:10px;background:#000;display:block}
+  .cap{font-size:14px;margin-top:8px;color:#e9e9e9}
+  .acts{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
+  .mini{border:1px solid var(--line);background:var(--card2);color:var(--txt);border-radius:99px;
+        padding:7px 13px;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer;text-decoration:none}
+  .mini.on{background:rgba(201,242,77,.12);border-color:rgba(201,242,77,.45);color:#d9f78a}
+  .mini.plain{border:none;background:none;color:var(--dim);font-size:11.5px;padding:4px 0;font-weight:600}
+  .cm{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}
+  .cm .row{font-size:13px;padding:3px 0;color:#dcdcdc}
+  .cm .row b{color:#fff}
+  .cm input{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);
+            background:var(--card2);color:var(--txt);font-size:13.5px;font-family:inherit;margin-top:6px}
+  .btn{display:flex;align-items:center;justify-content:center;width:100%;margin-top:12px;padding:13px 16px;border-radius:14px;
+       border:none;background:var(--accent);color:#0a0a0a;font-size:15px;font-weight:800;font-family:inherit;cursor:pointer;text-decoration:none}
+  .btn.ghost{background:var(--card2);color:var(--txt);border:1px solid var(--line);font-weight:700}
+  .msg{padding:11px 13px;border-radius:12px;font-size:13.5px;margin-bottom:12px;border:1px solid var(--line);background:var(--card2)}
+  .msg.ok{color:#d9f78a;border-color:rgba(201,242,77,.4);background:rgba(201,242,77,.08)}
+  .msg.bad{color:#ffb3b3;border-color:rgba(255,107,107,.35);background:rgba(255,107,107,.08)}
+  .empty{color:var(--muted);font-size:14px;text-align:center;padding:16px 0}
+  .foot{color:var(--dim);font-size:11.5px;text-align:center;margin-top:8px;line-height:1.9}
+  label{display:block;font-size:12.5px;color:var(--muted);margin:12px 0 6px}
+  input[type=file],input[type=text]{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);
+    background:var(--card2);color:var(--txt);font-size:14px;font-family:inherit}
+</style>
+<link rel="stylesheet" href="/theme.css?v={{ theme_v }}">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/logo.svg" alt="{{ app_name }}">
+    <div style="flex:1">
+      <h1>ارفع فيديو</h1>
+      <p class="sub">حد أقصى {{ max_mb }} ميجا للفيديو</p>
+    </div>
+    <a class="mini" href="/posts">المحتوى</a>
+  </header>
+
+  {% if blocked %}
+    <div class="card"><div class="msg bad">{{ blocked }}</div></div>
+  {% else %}
+  <div class="card">
+    <div class="msg">أقصى حجم {{ max_mb }} ميجا، والمساحة الكلية على الموقع {{ total_mb }} ميجا.
+      الفيديو الأكبر من كده بيترفض قبل ما يبدأ الرفع.</div>
+    <form method="post" action="/posts" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="clip">الملف (mp4 أو webm أو mov)</label>
+      <input id="clip" name="clip" type="file" accept="video/mp4,video/webm,video/quicktime" required>
+      <label for="caption">كلام تحت الفيديو (اختياري)</label>
+      <input id="caption" name="caption" type="text" maxlength="300" placeholder="اكتب وصف قصير">
+      <button class="btn" type="submit">ارفع</button>
+    </form>
+    <p class="foot">الرفع بيحصل مرة واحدة لكل حساب في نفس الوقت.</p>
+  </div>
+  {% endif %}
+</div>
+</body>
+</html>

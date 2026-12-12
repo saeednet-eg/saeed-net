@@ -155,6 +155,25 @@ def init():
     run(f"CREATE TABLE IF NOT EXISTS password_resets ("
         f"id {idcol}, user_id INTEGER NOT NULL, phone TEXT, created_at TEXT NOT NULL, "
         "status TEXT NOT NULL, token TEXT, token_expires_at TEXT, used_at TEXT)")
+    run(f"CREATE TABLE IF NOT EXISTS media_posts ("
+        f"id {idcol}, user_id INTEGER NOT NULL, mime TEXT, filename TEXT, bytes INTEGER, "
+        "caption TEXT, data BYTEA, created_at TEXT NOT NULL, "
+        "hidden INTEGER DEFAULT 0, reported INTEGER DEFAULT 0)")
+    for col in ("hidden", "reported"):
+        try:
+            run(f"ALTER TABLE media_posts ADD COLUMN {col} INTEGER DEFAULT 0")
+        except Exception:  # noqa: BLE001 - already there
+            pass
+    run(f"CREATE TABLE IF NOT EXISTS media_likes ("
+        f"id {idcol}, post_id INTEGER NOT NULL, user_id INTEGER NOT NULL, "
+        "created_at TEXT NOT NULL)")
+    run("CREATE UNIQUE INDEX IF NOT EXISTS media_likes_pair_idx "
+        "ON media_likes (post_id, user_id)")
+    run(f"CREATE TABLE IF NOT EXISTS media_comments ("
+        f"id {idcol}, post_id INTEGER NOT NULL, user_id INTEGER NOT NULL, "
+        "body TEXT NOT NULL, created_at TEXT NOT NULL)")
+    run("CREATE TABLE IF NOT EXISTS upload_locks (user_id INTEGER PRIMARY KEY, "
+        "started_at TEXT)")
     run(f"CREATE TABLE IF NOT EXISTS follows ("
         f"id {idcol}, follower_id INTEGER NOT NULL, following_id INTEGER NOT NULL, "
         "created_at TEXT NOT NULL)")
@@ -1374,3 +1393,118 @@ def following_of(user_id, limit=50):
     return run("SELECT u.id, u.username, COALESCE(u.badge,0) AS badge FROM follows f "
                "JOIN users u ON u.id = f.following_id WHERE f.follower_id = %s "
                "ORDER BY f.id DESC LIMIT %s", (int(user_id), int(limit)), fetch="all") or []
+
+
+# --------------------------------------------------------------------------- #
+# uploaded clips: kept in the database so a restart does not lose them
+# --------------------------------------------------------------------------- #
+def posts_total_bytes():
+    row = run("SELECT COALESCE(SUM(bytes),0) AS total FROM media_posts", fetch="one") or {}
+    return int(row.get("total") or 0)
+
+
+def lock_upload(user_id):
+    """One upload at a time per account. False when one is already running."""
+    try:
+        run("INSERT INTO upload_locks (user_id, started_at) VALUES (%s, %s)",
+            (int(user_id), now()))
+        return True
+    except Exception:  # noqa: BLE001 - the lock row is already there
+        return False
+
+
+def unlock_upload(user_id):
+    run("DELETE FROM upload_locks WHERE user_id = %s", (int(user_id),))
+
+
+def create_post(user_id, mime, filename, size, caption, data):
+    run("INSERT INTO media_posts (user_id, mime, filename, bytes, caption, data, created_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+        (int(user_id), str(mime or "video/mp4")[:80], str(filename or "clip")[:120],
+         int(size), str(caption or "")[:300], data, now()))
+    row = run("SELECT id FROM media_posts WHERE user_id = %s ORDER BY id DESC LIMIT 1",
+              (int(user_id),), fetch="one") or {}
+    return int(row.get("id") or 0)
+
+
+def list_posts(limit=30, include_hidden=False):
+    where = "" if include_hidden else "WHERE COALESCE(p.hidden,0) = 0 "
+    rows = run("SELECT p.id, p.user_id, p.mime, p.bytes, p.caption, p.created_at, "
+               "COALESCE(p.hidden,0) AS hidden, COALESCE(p.reported,0) AS reported, "
+               "u.username, COALESCE(u.badge,0) AS badge, "
+               "(SELECT COUNT(*) FROM media_likes l WHERE l.post_id = p.id) AS likes, "
+               "(SELECT COUNT(*) FROM media_comments c WHERE c.post_id = p.id) AS comments "
+               "FROM media_posts p JOIN users u ON u.id = p.user_id " + where +
+               "ORDER BY p.id DESC LIMIT %s", (int(limit),), fetch="all") or []
+    return rows
+
+
+def post_by_id(post_id):
+    return run("SELECT p.id, p.user_id, p.mime, p.bytes, p.caption, p.created_at, "
+               "COALESCE(p.hidden,0) AS hidden, u.username "
+               "FROM media_posts p JOIN users u ON u.id = p.user_id WHERE p.id = %s",
+               (int(post_id),), fetch="one")
+
+
+def post_data(post_id):
+    row = run("SELECT mime, data FROM media_posts WHERE id = %s AND COALESCE(hidden,0) = 0",
+              (int(post_id),), fetch="one")
+    return row
+
+
+def toggle_like(post_id, user_id):
+    row = run("SELECT id FROM media_likes WHERE post_id = %s AND user_id = %s LIMIT 1",
+              (int(post_id), int(user_id)), fetch="one")
+    if row:
+        run("DELETE FROM media_likes WHERE id = %s", (row["id"],))
+        liked = False
+    else:
+        run("INSERT INTO media_likes (post_id, user_id, created_at) VALUES (%s, %s, %s)",
+            (int(post_id), int(user_id), now()))
+        liked = True
+    return liked, likes_count(post_id)
+
+
+def likes_count(post_id):
+    row = run("SELECT COUNT(*) AS n FROM media_likes WHERE post_id = %s",
+              (int(post_id),), fetch="one") or {}
+    return int(row.get("n") or 0)
+
+
+def liked_by(post_id, user_id):
+    if not user_id:
+        return False
+    row = run("SELECT id FROM media_likes WHERE post_id = %s AND user_id = %s LIMIT 1",
+              (int(post_id), int(user_id)), fetch="one")
+    return bool(row)
+
+
+def add_comment(post_id, user_id, body):
+    text = (body or "").strip()
+    if not text:
+        return False
+    run("INSERT INTO media_comments (post_id, user_id, body, created_at) "
+        "VALUES (%s, %s, %s, %s)", (int(post_id), int(user_id), text[:500], now()))
+    return True
+
+
+def comments_for(post_id, limit=30):
+    return run("SELECT c.id, c.body, c.created_at, u.username, COALESCE(u.badge,0) AS badge "
+               "FROM media_comments c JOIN users u ON u.id = c.user_id "
+               "WHERE c.post_id = %s ORDER BY c.id ASC LIMIT %s",
+               (int(post_id), int(limit)), fetch="all") or []
+
+
+def report_post(post_id):
+    run("UPDATE media_posts SET reported = 1 WHERE id = %s", (int(post_id),))
+
+
+def set_post_hidden(post_id, flag=1):
+    run("UPDATE media_posts SET hidden = %s WHERE id = %s",
+        (1 if flag else 0, int(post_id)))
+
+
+def delete_post(post_id):
+    run("DELETE FROM media_comments WHERE post_id = %s", (int(post_id),))
+    run("DELETE FROM media_likes WHERE post_id = %s", (int(post_id),))
+    run("DELETE FROM media_posts WHERE id = %s", (int(post_id),))

@@ -2144,6 +2144,202 @@ def qr_page():
 
 
 # --------------------------------------------------------------------------- #
+# clips people upload: small files kept in the database, likes and comments
+# --------------------------------------------------------------------------- #
+POST_MAX_MB = int(os.environ.get("POST_MAX_MB", "5") or 5)
+POST_TOTAL_MB = int(os.environ.get("POST_TOTAL_MB", "200") or 200)
+POST_MIMES = ("video/mp4", "video/webm", "video/quicktime", "video/x-m4v")
+
+
+def posts_gate():
+    """(ok, message) for the upload path: size limits and the storage ceiling."""
+    try:
+        used = store.posts_total_bytes()
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("posts size failed: %s", exc)
+        used = 0
+    if used >= POST_TOTAL_MB * 1024 * 1024:
+        return False, ("مساحة الفيديوهات على الموقع خلصت (%d ميجا). المالك لازم يفضّي مكان "
+                       "قبل ما حد يرفع تاني." % POST_TOTAL_MB)
+    return True, ""
+
+
+@app.get("/posts")
+def posts_page():
+    user = current_user()
+    rows = []
+    try:
+        rows = store.list_posts(30)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("posts list failed: %s", exc)
+    for r in rows:
+        r["when"] = str(r.get("created_at") or "")[:16].replace("T", " ")
+        r["mb"] = round(int(r.get("bytes") or 0) / (1024.0 * 1024.0), 1)
+        r["liked"] = False
+        r["comments_list"] = []
+        try:
+            r["liked"] = store.liked_by(r["id"], user["id"]) if user else False
+            r["comments_list"] = store.comments_for(r["id"], 20)
+        except Exception as exc:  # noqa: BLE001
+            app.logger.warning("post extras failed: %s", exc)
+    msg = (request.args.get("msg") or "").strip()
+    t = csrf_token()
+    return csrf_page(render_template("posts.html", app_name=APP_NAME, posts=rows, me=user,
+                                     msg=msg, csrf=t, max_mb=POST_MAX_MB), t)
+
+
+@app.get("/posts/new")
+def post_new_page():
+    user = current_user()
+    if not user:
+        return redirect("/login?next=/posts/new")
+    ok, why = posts_gate()
+    t = csrf_token()
+    return csrf_page(render_template("post_new.html", app_name=APP_NAME, me=user, csrf=t,
+                                     max_mb=POST_MAX_MB, total_mb=POST_TOTAL_MB,
+                                     blocked="" if ok else why), t)
+
+
+@app.post("/posts")
+def post_create():
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    if not csrf_ok():
+        return redirect("/posts?msg=csrf")
+    ok, why = posts_gate()
+    if not ok:
+        return redirect("/posts?msg=full")
+    if not store.lock_upload(user["id"]):
+        return redirect("/posts?msg=busy")
+    try:
+        f = request.files.get("clip")
+        if not f or not f.filename:
+            return redirect("/posts?msg=nofile")
+        data = f.read(POST_MAX_MB * 1024 * 1024 + 1)
+        if len(data) > POST_MAX_MB * 1024 * 1024:
+            return redirect("/posts?msg=big")
+        mime = (f.mimetype or "").lower()
+        if mime not in POST_MIMES:
+            return redirect("/posts?msg=type")
+        caption = (request.form.get("caption") or "").strip()
+        pid = store.create_post(user["id"], mime, f.filename, len(data), caption, data)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("post create failed: %s", exc)
+        return redirect("/posts?msg=error")
+    finally:
+        try:
+            store.unlock_upload(user["id"])
+        except Exception:  # noqa: BLE001
+            pass
+    return redirect("/posts?msg=posted#p%d" % pid)
+
+
+@app.get("/posts/<int:pid>/video")
+def post_video(pid):
+    row = None
+    try:
+        row = store.post_data(pid)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("post video failed: %s", exc)
+    if not row or not row.get("data"):
+        return "not found", 404
+    data = row["data"]
+    if isinstance(data, memoryview):
+        data = data.tobytes()
+    resp = make_response(bytes(data))
+    resp.headers["Content-Type"] = row.get("mime") or "video/mp4"
+    resp.headers["Cache-Control"] = "private, max-age=600"
+    return resp
+
+
+@app.post("/posts/<int:pid>/like")
+def post_like(pid):
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    if not csrf_ok():
+        return redirect("/posts?msg=csrf")
+    try:
+        store.toggle_like(pid, user["id"])
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("like failed: %s", exc)
+    return redirect("/posts#p%d" % pid)
+
+
+@app.post("/posts/<int:pid>/comment")
+def post_comment(pid):
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    if not csrf_ok():
+        return redirect("/posts?msg=csrf")
+    try:
+        store.add_comment(pid, user["id"], request.form.get("body") or "")
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("comment failed: %s", exc)
+    return redirect("/posts#p%d" % pid)
+
+
+@app.post("/posts/<int:pid>/report")
+def post_report(pid):
+    user = current_user()
+    if not user:
+        return redirect("/login")
+    if not csrf_ok():
+        return redirect("/posts?msg=csrf")
+    try:
+        store.report_post(pid)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("report failed: %s", exc)
+    return redirect("/posts?msg=reported#p%d" % pid)
+
+
+@app.get("/admin/posts")
+@admin_required
+def admin_posts():
+    rows = []
+    try:
+        rows = store.list_posts(200, include_hidden=True)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("admin posts failed: %s", exc)
+    for r in rows:
+        r["when"] = str(r.get("created_at") or "")[:16].replace("T", " ")
+        r["mb"] = round(int(r.get("bytes") or 0) / (1024.0 * 1024.0), 1)
+    used = 0
+    try:
+        used = store.posts_total_bytes()
+    except Exception:  # noqa: BLE001
+        used = 0
+    t = csrf_token()
+    return csrf_page(render_template("admin_posts.html", app_name=APP_NAME, rows=rows,
+                                     me=g.user, csrf=t, used_mb=round(used / 1048576.0, 1),
+                                     total_mb=POST_TOTAL_MB), t)
+
+
+@app.post("/admin/post")
+@admin_required
+def admin_post_action():
+    if not csrf_ok():
+        return redirect("/admin/posts")
+    try:
+        pid = int(request.form.get("post_id") or 0)
+    except ValueError:
+        return redirect("/admin/posts")
+    action = request.form.get("action") or ""
+    try:
+        if action == "hide":
+            store.set_post_hidden(pid, 1)
+        elif action == "show":
+            store.set_post_hidden(pid, 0)
+        elif action == "delete":
+            store.delete_post(pid)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("admin post action failed: %s", exc)
+    return redirect("/admin/posts")
+
+
+# --------------------------------------------------------------------------- #
 # public profiles and following
 # --------------------------------------------------------------------------- #
 @app.get("/u/<name>")
@@ -2830,6 +3026,7 @@ SECTIONS = [
     ("qr", "كود الموقع", ("/qr",)),
     ("support", "الدعم الفني", ("/support", "/api/support/")),
     ("notifications", "الإشعارات", ("/notifications", "/api/notices/")),
+    ("posts", "المحتوى (رفع الفيديوهات والتعليقات)", ("/posts",)),
 ]
 SECTION_BY_NAME = {s[0]: s for s in SECTIONS}
 
