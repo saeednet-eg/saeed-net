@@ -4773,6 +4773,28 @@ def monabbeh_apk_300a3_download():
                                as_attachment=True, download_name=MONABBEH_APK_300A3_NAME)
 
 
+MONABBEH_APK_300_NAME = "monabbeh-3.0.0.apk"
+
+
+@app.get("/download/" + MONABBEH_APK_300_NAME)
+def monabbeh_apk_300_download():
+    """The 3.0.0 build of the same app. Same folder and headers; the older links keep working."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), MONABBEH_APK_300_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=MONABBEH_APK_300_NAME)
+
+
+MONABBEH_PROJECT_NAME = "monabbeh-3.0.0-project.zip"
+
+
+@app.get("/download/" + MONABBEH_PROJECT_NAME)
+def monabbeh_project_download():
+    """The Android Studio project for that build, so the owner can get it without WhatsApp."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), MONABBEH_PROJECT_NAME,
+                               mimetype="application/zip",
+                               as_attachment=True, download_name=MONABBEH_PROJECT_NAME)
+
+
 threading.Thread(target=janitor, daemon=True).start()
 threading.Thread(target=leaderboard_loop, daemon=True).start()
 
