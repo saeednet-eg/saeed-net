@@ -3731,6 +3731,8 @@ def guard_api():
         return None
     if request.path.startswith("/api/support/"):
         return None  # support chat is open to guests too
+    if request.path in API_OPEN_PATHS:
+        return None  # signing in, signing out, and the CSRF handshake need no session
     if current_user():
         return None
     if any(request.path.startswith(p) for p in GUEST_PATHS):
@@ -4239,6 +4241,353 @@ def api_file(job_id):
     if not path.is_file():
         return jsonify({"ok": False, "error": "الملف اتحذف. جرّب تحمّل تاني."}), 404
     return send_file(path, as_attachment=True, download_name=job["filename"], max_age=0)
+
+
+
+# --------------------------------------------------------------------------- #
+# JSON API for the native app (نزّلها)
+#
+# The HTML pages keep working exactly as they did; these routes hand the same
+# data to the Android app. They reuse the site's own session cookie
+# (sn_session) and its double-submit CSRF pair (the sn_csrf cookie plus the
+# token), so no door here is weaker than a form: every POST needs both halves
+# of the pair, and a password is only accepted on /api/login after that check.
+# --------------------------------------------------------------------------- #
+API_OPEN_PATHS = ("/api/csrf", "/api/login", "/api/logout")
+
+
+def api_body():
+    """The request body as a plain dict: JSON when it parses, else form fields."""
+    data = request.get_json(silent=True)
+    if isinstance(data, dict):
+        return data
+    return request.form.to_dict() if request.form else {}
+
+
+def api_csrf_ok(data=None):
+    """The same rule as csrf_ok(), for a token carried in a header or JSON body."""
+    if not isinstance(data, dict):
+        data = api_body()
+    sent = (request.headers.get("X-CSRF-Token") or "").strip()
+    if not sent:
+        sent = str(data.get("csrf") or "").strip()
+    cookie = (request.cookies.get(CSRF_COOKIE) or "").strip()
+    return bool(sent and cookie and hmac.compare_digest(sent, cookie))
+
+
+def api_csrf_fail():
+    return jsonify({"ok": False, "code": "csrf",
+                    "error": "الصفحة قديمة، جرّب تاني."}), 400
+
+
+def api_login_required():
+    return jsonify({"ok": False, "code": "login",
+                    "error": "لازم تعمل حساب أو تدخل الأول."}), 401
+
+
+def api_csrf_response(payload, status=200):
+    """A JSON reply that hands back (and refreshes) the sn_csrf cookie."""
+    token = csrf_token()
+    if isinstance(payload, dict):
+        payload.setdefault("csrf", token)
+    resp = make_response(jsonify(payload), status)
+    resp.set_cookie(CSRF_COOKIE, token, max_age=60 * 60 * 6,
+                    httponly=True, secure=True, samesite="Lax", path="/")
+    return resp
+
+
+def api_user(user):
+    """The account fields the app shows; takes a current_user() dict or a users row."""
+    return {
+        "id": int(user.get("id") or 0),
+        "username": user.get("username") or "",
+        "is_admin": bool(int(user.get("is_admin") or 0)),
+        "points": int(user.get("points") or 0),
+        "invite_code": user.get("invite_code") or "",
+        "theme": user.get("active_theme") or "",
+        "plan": user.get("plan") or "",
+        "plan_until": str(user.get("plan_until") or ""),
+        "badge": int(user.get("badge") or 0),
+    }
+
+
+def api_file_row(row):
+    folder_id = row.get("folder_id")
+    return {
+        "id": int(row.get("id") or 0),
+        "title": row.get("title") or "",
+        "url": row.get("url") or "",
+        "quality": row.get("quality") or "",
+        "kind": row.get("kind") or "mp4",
+        "size": int(row.get("size") or 0),
+        "size_txt": row.get("size_txt") or "—",
+        "when": row.get("when") or "",
+        "folder_id": int(folder_id) if folder_id not in (None, "") else None,
+        "folder_name": row.get("folder_name") or "",
+    }
+
+
+def api_folder_row(row):
+    return {"id": int(row.get("id") or 0), "name": row.get("name") or "",
+            "count": int(row.get("n") or 0),
+            "created_at": str(row.get("created_at") or "")}
+
+
+def api_int(value, default=0):
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+
+
+@app.get("/api/csrf")
+def api_csrf():
+    """The CSRF half of the pair, for a client that has no page to read it from."""
+    return api_csrf_response({"ok": True})
+
+
+@app.post("/api/login")
+def api_login():
+    data = api_body()
+    if not api_csrf_ok(data):
+        return api_csrf_fail()
+    username = str(data.get("username") or "").strip()
+    password = str(data.get("password") or "")
+    user = store.find_user(username) if ensure_db() else None
+    if not user or not store.check_password(password, user["pw"]):
+        return api_csrf_response({"ok": False, "code": "bad_login",
+                                  "error": "الاسم أو الباسورد غلط."}, 401)
+    if int(user.get("disabled") or 0):
+        return api_csrf_response({"ok": False, "code": "disabled",
+                                  "error": "الحساب ده متوقف. كلّم صاحب الموقع."}, 403)
+    token = store.create_session(user["id"])
+    full = store.user_by_id(user["id"]) or user
+    resp = api_csrf_response({"ok": True, "user": api_user(full)})
+    return set_session_cookie(resp, token)
+
+
+@app.post("/api/logout")
+def api_logout():
+    if not api_csrf_ok():
+        return api_csrf_fail()
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        try:
+            store.delete_session(token)
+        except Exception:  # noqa: BLE001
+            pass
+    resp = api_csrf_response({"ok": True})
+    resp.delete_cookie(SESSION_COOKIE, path="/")
+    return resp
+
+
+@app.get("/api/me")
+def api_me():
+    user = current_user()
+    if not user:
+        return api_login_required()
+    return api_csrf_response({"ok": True, "user": api_user(user)})
+
+
+@app.get("/api/files")
+def api_files():
+    user = current_user()
+    if not user:
+        return api_login_required()
+    sort = (request.args.get("sort") or "date").strip()
+    if sort not in ("date", "size", "name", "type"):
+        sort = "date"
+    folder = (request.args.get("folder") or "all").strip()
+    items, folders = [], []
+    try:
+        items = store.history_for(user["id"], sort=sort, folder=folder)
+        folders = store.folders_for(user["id"])
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("api files failed: %s", exc)
+        return jsonify({"ok": False, "code": "db",
+                        "error": "مش قادر أقرا الملفات دلوقتي. جرّب تاني."}), 503
+    return api_csrf_response({
+        "ok": True,
+        "sort": sort,
+        "folder": folder,
+        "count": len(items),
+        "total_size": sum(int(it.get("size") or 0) for it in items),
+        "items": [api_file_row(it) for it in items],
+        "folders": [api_folder_row(f) for f in folders],
+    })
+
+
+@app.get("/api/folders")
+def api_folders():
+    user = current_user()
+    if not user:
+        return api_login_required()
+    try:
+        folders = store.folders_for(user["id"])
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("api folders failed: %s", exc)
+        return jsonify({"ok": False, "code": "db",
+                        "error": "مش قادر أقرا المجلدات دلوقتي. جرّب تاني."}), 503
+    return api_csrf_response({"ok": True, "folders": [api_folder_row(f) for f in folders]})
+
+
+@app.post("/api/files/move")
+def api_files_move():
+    user = current_user()
+    if not user:
+        return api_login_required()
+    data = api_body()
+    if not api_csrf_ok(data):
+        return api_csrf_fail()
+    hid = api_int(data.get("history_id"), 0)
+    if hid <= 0:
+        return api_csrf_response({"ok": False, "code": "bad_request",
+                                  "error": "الملف مش محدد."}, 400)
+    folder_raw = str(data.get("folder_id") or "").strip()
+    folder_id = "" if folder_raw in ("", "0", "none", "null") else api_int(folder_raw, -1)
+    if folder_id == -1:
+        return api_csrf_response({"ok": False, "code": "bad_request",
+                                  "error": "المجلد مش محدد صح."}, 400)
+    ok = False
+    try:
+        ok = store.move_history(user["id"], hid, folder_id)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("api move failed: %s", exc)
+        return api_csrf_response({"ok": False, "code": "db",
+                                  "error": "النقل ماحصلش. جرّب تاني."}, 503)
+    if not ok:
+        return api_csrf_response({"ok": False, "code": "no_folder",
+                                  "error": "المجلد ده مش موجود."}, 404)
+    return api_csrf_response({"ok": True, "history_id": hid,
+                              "folder_id": folder_id or None})
+
+
+@app.post("/api/files/folder")
+def api_files_folder():
+    user = current_user()
+    if not user:
+        return api_login_required()
+    data = api_body()
+    if not api_csrf_ok(data):
+        return api_csrf_fail()
+    name = str(data.get("name") or "").strip()[:40]
+    if not name:
+        return api_csrf_response({"ok": False, "code": "bad_request",
+                                  "error": "اكتب اسم للمجلد."}, 400)
+    try:
+        fid = store.create_folder(user["id"], name)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("api folder create failed: %s", exc)
+        return api_csrf_response({"ok": False, "code": "db",
+                                  "error": "المجلد ماتعملش. جرّب تاني."}, 503)
+    if not fid:
+        return api_csrf_response({"ok": False, "code": "bad_request",
+                                  "error": "اكتب اسم للمجلد."}, 400)
+    return api_csrf_response({"ok": True, "folder": {"id": int(fid), "name": name}})
+
+
+@app.post("/api/files/folder/delete")
+def api_files_folder_delete():
+    user = current_user()
+    if not user:
+        return api_login_required()
+    data = api_body()
+    if not api_csrf_ok(data):
+        return api_csrf_fail()
+    fid = api_int(data.get("folder_id"), 0)
+    if fid <= 0:
+        return api_csrf_response({"ok": False, "code": "bad_request",
+                                  "error": "المجلد مش محدد."}, 400)
+    try:
+        store.delete_folder(user["id"], fid)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("api folder delete failed: %s", exc)
+        return api_csrf_response({"ok": False, "code": "db",
+                                  "error": "المجلد ماتحذفش. جرّب تاني."}, 503)
+    return api_csrf_response({"ok": True, "folder_id": fid})
+
+
+@app.post("/api/files/delete")
+def api_files_delete():
+    user = current_user()
+    if not user:
+        return api_login_required()
+    data = api_body()
+    if not api_csrf_ok(data):
+        return api_csrf_fail()
+    hid = api_int(data.get("history_id"), 0)
+    if hid <= 0:
+        return api_csrf_response({"ok": False, "code": "bad_request",
+                                  "error": "الملف مش محدد."}, 400)
+    try:
+        ok = store.delete_history(user["id"], hid)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("api file delete failed: %s", exc)
+        return api_csrf_response({"ok": False, "code": "db",
+                                  "error": "الملف ماتحذفش. جرّب تاني."}, 503)
+    if not ok:
+        return api_csrf_response({"ok": False, "code": "not_found",
+                                  "error": "الملف ده مش موجود عندك."}, 404)
+    return api_csrf_response({"ok": True, "history_id": hid})
+
+
+@app.get("/api/history")
+def api_history():
+    user = current_user()
+    if not user:
+        return api_login_required()
+    rows, ledger, pending = [], [], None
+    try:
+        rows = store.history_for(user["id"])
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("api history downloads failed: %s", exc)
+    invite = {"code": "", "points": int(user.get("points") or 0), "invited": 0,
+              "active_theme": ""}
+    try:
+        invite = store.invite_summary(user["id"])
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("api invite summary failed: %s", exc)
+    try:
+        ledger = store.ledger_for(user["id"], 20)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("api ledger failed: %s", exc)
+    try:
+        pending = store.pending_withdrawal(user["id"])
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("api pending withdrawal failed: %s", exc)
+    code = invite.get("code") or ""
+    return api_csrf_response({
+        "ok": True,
+        "user": api_user(user),
+        "points": {
+            "total": int(invite.get("points") or 0),
+            "egp": "%g" % store.points_to_egp(invite.get("points") or 0),
+            "per_invite": store.invite_points(),
+            "invited": int(invite.get("invited") or 0),
+            "code": code,
+            "link": "%s/signup?ref=%s" % (request.host_url.rstrip("/"), code),
+            "look": theme_for(user)["name"],
+        },
+        "history": [{
+            "title": r.get("title") or "",
+            "url": r.get("url") or "",
+            "size_h": human_size(int(r.get("size") or 0)) if int(r.get("size") or 0) else "—",
+            "when": str(r.get("created_at") or "")[:10],
+        } for r in rows],
+        "ledger": [{
+            "delta": int(l.get("delta") or 0),
+            "reason": l.get("reason") or "",
+            "balance_after": int(l.get("balance_after") or 0),
+            "when": str(l.get("created_at") or "")[:16].replace("T", " "),
+        } for l in ledger],
+        "pending_withdrawal": ({
+            "points": int(pending.get("points") or 0),
+            "egp": "%g" % float(pending.get("egp") or 0),
+            "method": pending.get("method") or "",
+            "status": pending.get("status") or "",
+            "created_at": str(pending.get("created_at") or ""),
+        } if pending else None),
+    })
 
 
 threading.Thread(target=janitor, daemon=True).start()

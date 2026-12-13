@@ -920,6 +920,16 @@ def move_history(user_id, history_id, folder_id):
     return True
 
 
+def delete_history(user_id, history_id):
+    """Drop one download record the user owns. The file itself was always temporary."""
+    row = run(f"SELECT id FROM history WHERE id = {PH} AND user_id = {PH}",
+              (int(history_id), user_id), fetch="one")
+    if not row:
+        return False
+    run(f"DELETE FROM history WHERE id = {PH} AND user_id = {PH}", (int(history_id), user_id))
+    return True
+
+
 def delete_folder(user_id, folder_id):
     run(f"UPDATE history SET folder_id = NULL WHERE folder_id = {PH} AND user_id = {PH}",
         (int(folder_id), user_id))
