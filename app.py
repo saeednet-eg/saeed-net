@@ -4784,17 +4784,6 @@ def monabbeh_apk_300_download():
                                as_attachment=True, download_name=MONABBEH_APK_300_NAME)
 
 
-MONABBEH_PROJECT_NAME = "monabbeh-3.0.0-project.zip"
-
-
-@app.get("/download/" + MONABBEH_PROJECT_NAME)
-def monabbeh_project_download():
-    """The Android Studio project for that build, so the owner can get it without WhatsApp."""
-    return send_from_directory(str(Path(app.static_folder) / "app"), MONABBEH_PROJECT_NAME,
-                               mimetype="application/zip",
-                               as_attachment=True, download_name=MONABBEH_PROJECT_NAME)
-
-
 threading.Thread(target=janitor, daemon=True).start()
 threading.Thread(target=leaderboard_loop, daemon=True).start()
 
