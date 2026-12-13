@@ -2324,9 +2324,10 @@ def api_version():
 @admin_required
 def admin_version():
     info = app_version_info()
+    native = native_version_info()
     t = csrf_token()
     return csrf_page(render_template("admin_version.html", app_name=APP_NAME, info=info,
-                                     me=g.user, csrf=t), t)
+                                     native=native, me=g.user, csrf=t), t)
 
 
 @app.post("/admin/version")
@@ -2334,6 +2335,21 @@ def admin_version():
 def admin_version_save():
     if not csrf_ok():
         return redirect("/admin/version")
+    if (request.form.get("app") or "").strip() == "native":
+        pairs = (
+            ("native_version_code", (request.form.get("code") or "").strip()),
+            ("native_version_name", (request.form.get("name") or "").strip()),
+            ("native_changelog", (request.form.get("changelog") or "").strip()[:300]),
+            ("native_apk_sha256", (request.form.get("sha256") or "").strip().lower()),
+            ("native_forced", "1" if request.form.get("forced") == "1" else "0"),
+        )
+        for key, value in pairs:
+            if key == "native_forced" or value:
+                try:
+                    store.set_setting(key, value)
+                except Exception as exc:  # noqa: BLE001
+                    app.logger.warning("native version save failed: %s", exc)
+        return redirect("/admin/version?app=native&saved=1")
     pairs = (
         ("app_version_code", (request.form.get("code") or "").strip()),
         ("app_version_name", (request.form.get("name") or "").strip()),
@@ -3710,7 +3726,7 @@ def admin_sections_save():
 
 GUEST_COOKIE = "sn_guest"
 GUEST_PATHS = ("/api/info", "/api/download", "/api/job/", "/api/jobs", "/api/file/",
-               "/api/strip", "/api/sticker", "/api/version")
+               "/api/strip", "/api/sticker", "/api/version", "/api/app/version")
 
 
 def guest_id():
@@ -4588,6 +4604,63 @@ def api_history():
             "created_at": str(pending.get("created_at") or ""),
         } if pending else None),
     })
+
+
+# --------------------------------------------------------------------------- #
+# the native app's own update channel
+#
+# The old WebView APK and the native app are two different downloads with two
+# different version numbers, so they must not share one record: /api/version
+# keeps answering exactly as before for the WebView app, and this route reports
+# the native one. Like /api/version it never needs an account and is never cached.
+# --------------------------------------------------------------------------- #
+NATIVE_APK_NAME = (os.environ.get("NATIVE_APK_NAME") or "nzilha-native.apk").strip()
+NATIVE_VERSION_DEFAULTS = {
+    "native_version_code": "1",
+    "native_version_name": "1.0.0",
+    "native_changelog": "",
+    "native_forced": "0",
+    "native_apk_sha256": "",
+}
+
+
+def native_version_info():
+    """What the native app compares itself against."""
+    out = {}
+    for key, default in NATIVE_VERSION_DEFAULTS.items():
+        try:
+            out[key] = store.get_setting(key, default) or default
+        except Exception:  # noqa: BLE001
+            out[key] = default
+    try:
+        code = int(str(out["native_version_code"]).strip() or 1)
+    except ValueError:
+        code = 1
+    return {
+        "ok": True,
+        "code": code,
+        "name": str(out["native_version_name"]),
+        "changelog": str(out["native_changelog"]),
+        "forced": str(out["native_forced"]).strip() == "1",
+        "apk_url": request.host_url.rstrip("/") + "/download/" + NATIVE_APK_NAME,
+        "sha256": str(out["native_apk_sha256"]).strip(),
+    }
+
+
+@app.get("/api/app/version")
+def api_app_version():
+    """Read-only, no login: the native app's update check."""
+    resp = jsonify(native_version_info())
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.get("/download/" + NATIVE_APK_NAME)
+def native_apk_download():
+    """The native APK itself. Drop the file in static/app/ under this name."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), NATIVE_APK_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=NATIVE_APK_NAME)
 
 
 threading.Thread(target=janitor, daemon=True).start()

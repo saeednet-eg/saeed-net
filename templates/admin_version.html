@@ -67,6 +67,31 @@
   </div>
 
   <div class="card">
+    <div style="font-weight:800;margin-bottom:6px">التطبيق الأصلي (نيتف)</div>
+    <div class="meta">كود <b>{{ native.code }}</b> · اسم <b>{{ native.name }}</b> · {{ 'إجباري' if native.forced else 'اختياري' }}</div>
+    <div class="meta" style="margin-top:6px;direction:ltr;text-align:left">{{ native.apk_url }}</div>
+    {% if request.args.get('app') == 'native' and request.args.get('saved') %}<div class="ok">اتحفظ.</div>{% endif %}
+    <form method="post" action="/admin/version">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="app" value="native">
+      <label>كود نسخة التطبيق الأصلي</label>
+      <input type="number" name="code" value="{{ native.code }}" min="1" dir="ltr">
+      <label>اسم النسخة</label>
+      <input type="text" name="name" value="{{ native.name }}" dir="ltr">
+      <label>سطر التغييرات اللي يظهر في التطبيق</label>
+      <textarea name="changelog">{{ native.changelog }}</textarea>
+      <label>بصمة SHA-256 للـAPK (اختياري)</label>
+      <input type="text" name="sha256" value="{{ native.sha256 }}" dir="ltr">
+      <label>نوع التحديث</label>
+      <select name="forced" style="width:100%;padding:11px;border-radius:11px;border:1px solid var(--line);background:var(--card2);color:#fff;font-family:inherit;font-size:14px">
+        <option value="1" {% if native.forced %}selected{% endif %}>إجباري</option>
+        <option value="0" {% if not native.forced %}selected{% endif %}>اختياري</option>
+      </select>
+      <button class="btn" type="submit">احفظ نسخة التطبيق الأصلي</button>
+    </form>
+  </div>
+
+  <div class="card">
     <div style="font-weight:800;margin-bottom:6px">ملاحظة</div>
     <p class="meta" style="margin:0">لو <code>/api/version</code> مش رادّ، التطبيق لازم يكمّل شغل عادي ومش يوقف المستخدم. الاختيار ده في كود التطبيق نفسه.</p>
   </div>
