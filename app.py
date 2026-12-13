@@ -4707,6 +4707,17 @@ def monabbeh_apk_24_download():
                                as_attachment=True, download_name=MONABBEH_APK_24_NAME)
 
 
+MONABBEH_APK_25_NAME = "monabbeh-2.5.apk"
+
+
+@app.get("/download/" + MONABBEH_APK_25_NAME)
+def monabbeh_apk_25_download():
+    """The 2.5 build of the same app. Same folder and headers; the older links keep working."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), MONABBEH_APK_25_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=MONABBEH_APK_25_NAME)
+
+
 threading.Thread(target=janitor, daemon=True).start()
 threading.Thread(target=leaderboard_loop, daemon=True).start()
 
