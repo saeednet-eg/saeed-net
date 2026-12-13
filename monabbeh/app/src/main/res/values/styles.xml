@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorPrimary">#0F1B17</item>
+        <item name="android:colorPrimaryDark">#0B1412</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:statusBarColor">#0B1412</item>
+        <item name="android:navigationBarColor">#0B1412</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:alertDialogTheme">@style/DialogTheme</item>
+    </style>
+
+    <style name="RingTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#08100E</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:statusBarColor">#08100E</item>
+        <item name="android:navigationBarColor">#08100E</item>
+    </style>
+
+    <style name="DialogTheme" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/accent</item>
+    </style>
+</resources>

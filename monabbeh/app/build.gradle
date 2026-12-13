@@ -1,0 +1,84 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.saeed.monabbeh'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.saeed.monabbeh"
+        minSdk 26
+        targetSdk 35
+        versionCode 23
+        versionName "3.0.0"
+        javaCompileOptions {
+            annotationProcessorOptions {
+                arguments += ["room.schemaLocation": "$projectDir/schemas".toString()]
+            }
+        }
+    }
+
+    // The signing key and its passwords never go in the repo: they are read from
+    // keystore.properties, which is git-ignored. Without that file the release
+    // build is simply unsigned, so a fresh clone can still be built and tested.
+    signingConfigs {
+        release {
+            File propsFile = rootProject.file("keystore.properties")
+            if (propsFile.exists()) {
+                Properties props = new Properties()
+                propsFile.withInputStream { props.load(it) }
+                storeFile rootProject.file(props.getProperty("storeFile", "../keys/monabbeh-release.jks"))
+                storePassword props.getProperty("storePassword", "")
+                keyAlias props.getProperty("keyAlias", "monabbeh")
+                keyPassword props.getProperty("keyPassword", "")
+                storeType props.getProperty("storeType", "PKCS12")
+            }
+        }
+    }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            returnDefaultValues = true
+        }
+    }
+    sourceSets {
+        test.resources.srcDirs += ['schemas']
+    }
+
+    // Only sign when the key is actually present, so a fresh clone still builds.
+    def hasKey = rootProject.file("keystore.properties").exists()
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (hasKey) signingConfig signingConfigs.release
+        }
+        debug {
+            if (hasKey) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'com.google.android.gms:play-services-code-scanner:16.1.0'
+    implementation 'com.google.android.gms:play-services-location:21.3.0'
+    implementation 'androidx.room:room-runtime:2.6.1'
+    annotationProcessor 'androidx.room:room-compiler:2.6.1'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+    testImplementation 'androidx.test:core:1.6.1'
+}
