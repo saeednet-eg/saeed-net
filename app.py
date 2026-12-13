@@ -4762,6 +4762,17 @@ def monabbeh_apk_300a2_download():
                                as_attachment=True, download_name=MONABBEH_APK_300A2_NAME)
 
 
+MONABBEH_APK_300A3_NAME = "monabbeh-3.0.0-alpha3.apk"
+
+
+@app.get("/download/" + MONABBEH_APK_300A3_NAME)
+def monabbeh_apk_300a3_download():
+    """The 3.0.0-alpha3 build of the same app. Same folder and headers; the older links keep working."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), MONABBEH_APK_300A3_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=MONABBEH_APK_300A3_NAME)
+
+
 threading.Thread(target=janitor, daemon=True).start()
 threading.Thread(target=leaderboard_loop, daemon=True).start()
 
