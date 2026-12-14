@@ -3422,6 +3422,24 @@ def admin_pro_action():
     return redirect("/admin/pro")
 
 
+@app.get("/admin/opens")
+@admin_required
+def admin_opens():
+    stats = {"today": "", "month": "", "today_opens": 0, "today_devices": 0,
+             "month_opens": 0, "month_devices": 0, "total_opens": 0,
+             "total_devices": 0, "days": []}
+    try:
+        stats = store.app_open_stats()
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("app opens failed: %s", exc)
+    peak = max([int(d.get("n") or 0) for d in stats["days"]] or [1])
+    for d in stats["days"]:
+        d["pct"] = int(int(d.get("n") or 0) * 100 / peak) if peak else 0
+    t = csrf_token()
+    return csrf_page(render_template("admin_opens.html", app_name=APP_NAME, data=stats,
+                                     me=g.user, csrf=t), t)
+
+
 @app.get("/admin/analytics")
 @admin_required
 def admin_analytics():
@@ -3726,7 +3744,8 @@ def admin_sections_save():
 
 GUEST_COOKIE = "sn_guest"
 GUEST_PATHS = ("/api/info", "/api/download", "/api/job/", "/api/jobs", "/api/file/",
-               "/api/strip", "/api/sticker", "/api/version", "/api/app/version")
+               "/api/strip", "/api/sticker", "/api/version", "/api/app/version",
+               "/api/open")
 
 
 def guest_id():
@@ -4651,6 +4670,56 @@ def native_version_info():
 def api_app_version():
     """Read-only, no login: the native app's update check."""
     resp = jsonify(native_version_info())
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+# --------------------------------------------------------------------------- #
+# opens of the Monabbeh app
+#
+# The app posts a random install id on every launch. We store a one-way hash of
+# it and nothing else, then count opens and distinct installs. No account, no
+# phone number, no IP, no version string: there is nothing here to identify a
+# person, and the endpoint never writes anything but those counts.
+# --------------------------------------------------------------------------- #
+OPEN_ID_KEYS = ("device_id", "deviceId", "device", "dev_id", "devId", "dev",
+                "install_id", "installId", "uuid", "id")
+
+
+def _open_device_id():
+    """Whatever the app calls it, take the first id we can find."""
+    data = {}
+    try:
+        data = request.get_json(silent=True) or {}
+    except Exception:  # noqa: BLE001 - a broken body is just no id
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    for key in OPEN_ID_KEYS:
+        for source in (data.get(key), request.form.get(key), request.args.get(key)):
+            if source:
+                return str(source).strip()[:128]
+    raw = ""
+    try:
+        raw = (request.get_data(as_text=True) or "").strip()
+    except Exception:  # noqa: BLE001
+        raw = ""
+    if raw and len(raw) <= 128 and "=" not in raw and "{" not in raw:
+        return raw
+    return ""
+
+
+@app.post("/api/open")
+def api_app_open():
+    """One ping per launch. Answers fast, never fails the app."""
+    raw = _open_device_id()
+    counted = False
+    if raw and ensure_db():
+        try:
+            counted = store.record_app_open(store.open_hash(raw))
+        except Exception as exc:  # noqa: BLE001 - never break the app for a counter
+            app.logger.warning("app open failed: %s", exc)
+    resp = jsonify({"ok": True, "counted": bool(counted)})
     resp.headers["Cache-Control"] = "no-store"
     return resp
 

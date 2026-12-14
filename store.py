@@ -157,6 +157,12 @@ def init():
     run(f"CREATE TABLE IF NOT EXISTS download_events ("
         f"id {idcol}, host TEXT, title TEXT, user_id INTEGER, kind TEXT, "
         f"created_at TEXT NOT NULL)")
+    run(f"CREATE TABLE IF NOT EXISTS app_opens ("
+        f"id {idcol}, day TEXT NOT NULL, dev TEXT NOT NULL, created_at TEXT NOT NULL)")
+    try:
+        run("CREATE INDEX IF NOT EXISTS app_opens_day_idx ON app_opens (day)")
+    except Exception:  # noqa: BLE001 - index already there
+        pass
     run(f"CREATE TABLE IF NOT EXISTS pro_requests ("
         f"id {idcol}, user_id INTEGER NOT NULL, note TEXT, status TEXT NOT NULL, "
         f"created_at TEXT NOT NULL, decided_at TEXT)")
@@ -1206,6 +1212,65 @@ def downloads_by_day(days=14):
 def downloads_total():
     row = run("SELECT COUNT(*) AS n FROM download_events", fetch="one") or {}
     return int(row.get("n") or 0)
+
+
+# --------------------------------------------------------------------------- #
+# opens of the Monabbeh app
+#
+# The app sends a random install id on every launch. We keep a one-way hash of it
+# and nothing else: no account, no phone, no IP, no version. That is enough to
+# count opens and distinct installs per day and per month, and useless for
+# identifying anybody.
+# --------------------------------------------------------------------------- #
+def open_hash(raw):
+    """A stable, non-reversible id for one install."""
+    return hashlib.sha256(("monabbeh:" + str(raw or "")).encode("utf-8")).hexdigest()
+
+
+def record_app_open(dev_hash, ts=None):
+    """One row per open. A second ping from the same install inside the same
+    minute is ignored, so a client that retries cannot inflate the numbers."""
+    ts = str(ts or now())
+    dev_hash = str(dev_hash or "")
+    if not dev_hash:
+        return False
+    minute = ts[:16]
+    dup = run("SELECT id FROM app_opens WHERE dev = %s AND created_at >= %s LIMIT 1",
+              (dev_hash, minute), fetch="one")
+    if dup:
+        return False
+    run("INSERT INTO app_opens (day, dev, created_at) VALUES (%s, %s, %s)",
+        (ts[:10], dev_hash, ts))
+    return True
+
+
+def app_open_stats():
+    """Counts only: today, this month, all time, and the last 14 days."""
+    today = now()[:10]
+    month = today[:7]
+
+    def n(sql, params=()):
+        row = run(sql, params, fetch="one") or {}
+        return int(row.get("n") or 0)
+
+    out = {
+        "today": today,
+        "month": month,
+        "today_opens": n("SELECT COUNT(*) AS n FROM app_opens WHERE day = %s", (today,)),
+        "today_devices": n("SELECT COUNT(DISTINCT dev) AS n FROM app_opens WHERE day = %s",
+                           (today,)),
+        "month_opens": n("SELECT COUNT(*) AS n FROM app_opens WHERE day LIKE %s",
+                         (month + "%",)),
+        "month_devices": n("SELECT COUNT(DISTINCT dev) AS n FROM app_opens WHERE day LIKE %s",
+                           (month + "%",)),
+        "total_opens": n("SELECT COUNT(*) AS n FROM app_opens"),
+        "total_devices": n("SELECT COUNT(DISTINCT dev) AS n FROM app_opens"),
+        "days": [],
+    }
+    rows = run("SELECT day, COUNT(*) AS n, COUNT(DISTINCT dev) AS d FROM app_opens "
+               "GROUP BY day ORDER BY day DESC LIMIT 14", (), fetch="all") or []
+    out["days"] = list(reversed(rows))
+    return out
 
 
 # --------------------------------------------------------------------------- #
