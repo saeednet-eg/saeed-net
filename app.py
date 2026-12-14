@@ -4853,6 +4853,17 @@ def monabbeh_apk_300_download():
                                as_attachment=True, download_name=MONABBEH_APK_300_NAME)
 
 
+MONABBEH_APK_301_NAME = "monabbeh-3.0.1.apk"
+
+
+@app.get("/download/" + MONABBEH_APK_301_NAME)
+def monabbeh_apk_301_download():
+    """The 3.0.1 build, signed with the new key. Same folder and headers; 3.0.0 keeps its link."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), MONABBEH_APK_301_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=MONABBEH_APK_301_NAME)
+
+
 threading.Thread(target=janitor, daemon=True).start()
 threading.Thread(target=leaderboard_loop, daemon=True).start()
 
