@@ -4864,6 +4864,48 @@ def monabbeh_apk_301_download():
                                as_attachment=True, download_name=MONABBEH_APK_301_NAME)
 
 
+# --------------------------------------------------------------------------- #
+# the app's signing keystore
+#
+# The keystore is never in the repo and is never served. It arrives as a base64
+# environment variable (MONABBEH_KEYSTORE_B64) and is written once at startup to
+# a private directory outside static/, as a 600 file inside a 700 directory.
+# There is no route that reads it back and its contents are never logged: only
+# the path, the byte count and the mode go to the log.
+# --------------------------------------------------------------------------- #
+KEYSTORE_ENV = "MONABBEH_KEYSTORE_B64"
+KEYSTORE_PATH = os.environ.get("MONABBEH_KEYSTORE_PATH") or \
+    "/var/lib/monabbeh/monabbeh-release-301.jks"
+
+
+def materialize_signing_key():
+    """Write the keystore from the environment, once, somewhere private."""
+    raw = (os.environ.get(KEYSTORE_ENV) or "").strip()
+    if not raw:
+        return None
+    try:
+        blob = base64.b64decode(raw, validate=True)
+    except Exception as exc:  # noqa: BLE001 - a bad value must not stop the site
+        app.logger.warning("keystore: value is not valid base64 (%s)", type(exc).__name__)
+        return None
+    path = Path(KEYSTORE_PATH)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.chmod(str(path.parent), 0o700)
+        tmp = path.with_name(path.name + ".tmp")
+        with open(tmp, "wb") as fh:
+            fh.write(blob)
+        os.chmod(str(tmp), 0o600)
+        os.replace(str(tmp), str(path))
+        app.logger.warning("keystore: ready at %s (%d bytes, mode 600, dir 700)",
+                           path, len(blob))
+        return path
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("keystore: could not be written (%s)", type(exc).__name__)
+        return None
+
+
+materialize_signing_key()
 threading.Thread(target=janitor, daemon=True).start()
 threading.Thread(target=leaderboard_loop, daemon=True).start()
 
