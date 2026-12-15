@@ -4733,6 +4733,25 @@ def native_apk_download():
                                as_attachment=True, download_name=NATIVE_APK_NAME)
 
 
+SCAN_APK_1017_NAME = "scan-1.0.17.apk"
+
+
+@app.get("/download/" + SCAN_APK_1017_NAME)
+def scan_apk_1017_download():
+    """Card scanner 1.0.17 (arm64), same signing key. 1.0.16 keeps its link."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1017_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=SCAN_APK_1017_NAME)
+
+
+@app.get("/download/idscan-1.0.17.apk")
+def scan_apk_1017_alias():
+    """Same 1.0.17 build under the old idscan file name, for links already handed out."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1017_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=SCAN_APK_1017_NAME)
+
+
 IDSCAN_APK_1016_NAME = "idscan-1.0.16.apk"
 
 
@@ -4742,17 +4761,6 @@ def idscan_apk_1016_download():
     return send_from_directory(str(Path(app.static_folder) / "app"), IDSCAN_APK_1016_NAME,
                                mimetype="application/vnd.android.package-archive",
                                as_attachment=True, download_name=IDSCAN_APK_1016_NAME)
-
-
-IDSCAN_APK_1015_NAME = "idscan-1.0.15.apk"
-
-
-@app.get("/download/" + IDSCAN_APK_1015_NAME)
-def idscan_apk_1015_download():
-    """Card scanner 1.0.15 (arm64), same signing key. 1.0.14 keeps its link."""
-    return send_from_directory(str(Path(app.static_folder) / "app"), IDSCAN_APK_1015_NAME,
-                               mimetype="application/vnd.android.package-archive",
-                               as_attachment=True, download_name=IDSCAN_APK_1015_NAME)
 
 
 NZILHA_APK_131_NAME = "nzilha-1.3.1.apk"
