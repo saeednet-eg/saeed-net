@@ -4733,6 +4733,17 @@ def native_apk_download():
                                as_attachment=True, download_name=NATIVE_APK_NAME)
 
 
+IDSCAN_APK_100_NAME = "idscan-1.0.0.apk"
+
+
+@app.get("/download/" + IDSCAN_APK_100_NAME)
+def idscan_apk_100_download():
+    """Card scanner 1.0.0 (arm64). Same folder and headers as the other builds."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), IDSCAN_APK_100_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=IDSCAN_APK_100_NAME)
+
+
 NZILHA_APK_131_NAME = "nzilha-1.3.1.apk"
 
 
@@ -4887,6 +4898,9 @@ def monabbeh_apk_301_download():
 # --------------------------------------------------------------------------- #
 KEYSTORE_ENV = "MONABBEH_KEYSTORE_B64"
 NZILHA_KEYSTORE_ENV = "NZILHA_KEYSTORE_B64"
+IDSCAN_KEYSTORE_ENV = "IDSCAN_KEYSTORE_B64"
+IDSCAN_KEYSTORE_PATH = os.environ.get("IDSCAN_KEYSTORE_PATH") or \
+    "/var/lib/idscan/idscan-release.jks"
 NZILHA_KEYSTORE_PATH = os.environ.get("NZILHA_KEYSTORE_PATH") or \
     "/var/lib/nzilha/nzilha-release.jks"
 KEYSTORE_PATH = os.environ.get("MONABBEH_KEYSTORE_PATH") or \
@@ -4922,6 +4936,7 @@ def materialize_signing_key(env_name=KEYSTORE_ENV, target=None, label="keystore"
 
 materialize_signing_key()
 materialize_signing_key(NZILHA_KEYSTORE_ENV, NZILHA_KEYSTORE_PATH, "nzilha keystore")
+materialize_signing_key(IDSCAN_KEYSTORE_ENV, IDSCAN_KEYSTORE_PATH, "idscan keystore")
 threading.Thread(target=janitor, daemon=True).start()
 threading.Thread(target=leaderboard_loop, daemon=True).start()
 
