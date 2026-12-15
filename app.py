@@ -4733,6 +4733,17 @@ def native_apk_download():
                                as_attachment=True, download_name=NATIVE_APK_NAME)
 
 
+IDSCAN_APK_103_NAME = "idscan-1.0.3.apk"
+
+
+@app.get("/download/" + IDSCAN_APK_103_NAME)
+def idscan_apk_103_download():
+    """Card scanner 1.0.3 (arm64), same signing key. Older builds keep their links."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), IDSCAN_APK_103_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=IDSCAN_APK_103_NAME)
+
+
 IDSCAN_APK_102_NAME = "idscan-1.0.2.apk"
 
 
