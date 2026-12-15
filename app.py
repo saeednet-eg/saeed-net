@@ -4752,15 +4752,15 @@ def scan_apk_1017_alias():
                                as_attachment=True, download_name=SCAN_APK_1017_NAME)
 
 
-IDSCAN_APK_1016_NAME = "idscan-1.0.16.apk"
+SCAN_APK_1018_NAME = "scan-1.0.18.apk"
 
 
-@app.get("/download/" + IDSCAN_APK_1016_NAME)
-def idscan_apk_1016_download():
-    """Card scanner 1.0.16 (arm64), same signing key. 1.0.15 keeps its link."""
-    return send_from_directory(str(Path(app.static_folder) / "app"), IDSCAN_APK_1016_NAME,
+@app.get("/download/" + SCAN_APK_1018_NAME)
+def scan_apk_1018_download():
+    """Card scanner 1.0.18 (arm64), same signing key. 1.0.17 keeps its link."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1018_NAME,
                                mimetype="application/vnd.android.package-archive",
-                               as_attachment=True, download_name=IDSCAN_APK_1016_NAME)
+                               as_attachment=True, download_name=SCAN_APK_1018_NAME)
 
 
 NZILHA_APK_131_NAME = "nzilha-1.3.1.apk"
