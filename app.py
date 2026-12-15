@@ -4634,6 +4634,7 @@ def api_history():
 # the native one. Like /api/version it never needs an account and is never cached.
 # --------------------------------------------------------------------------- #
 NATIVE_APK_NAME = (os.environ.get("NATIVE_APK_NAME") or "nzilha-native.apk").strip()
+NATIVE_APK_LATEST = (os.environ.get("NATIVE_APK_LATEST") or "nzilha-1.3.1.apk").strip()
 NATIVE_VERSION_DEFAULTS = {
     "native_version_code": "1",
     "native_version_name": "1.0.0",
@@ -4661,7 +4662,7 @@ def native_version_info():
         "name": str(out["native_version_name"]),
         "changelog": str(out["native_changelog"]),
         "forced": str(out["native_forced"]).strip() == "1",
-        "apk_url": request.host_url.rstrip("/") + "/download/" + NATIVE_APK_NAME,
+        "apk_url": request.host_url.rstrip("/") + "/download/" + NATIVE_APK_LATEST,
         "sha256": str(out["native_apk_sha256"]).strip(),
     }
 
@@ -4730,6 +4731,17 @@ def native_apk_download():
     return send_from_directory(str(Path(app.static_folder) / "app"), NATIVE_APK_NAME,
                                mimetype="application/vnd.android.package-archive",
                                as_attachment=True, download_name=NATIVE_APK_NAME)
+
+
+NZILHA_APK_131_NAME = "nzilha-1.3.1.apk"
+
+
+@app.get("/download/" + NZILHA_APK_131_NAME)
+def nzilha_apk_131_download():
+    """The 1.3.1 native build. 1.3.0 keeps its own link at /download/nzilha-native.apk."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), NZILHA_APK_131_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=NZILHA_APK_131_NAME)
 
 
 MONABBEH_APK_NAME = "monabbeh-2.1.apk"
@@ -4874,13 +4886,16 @@ def monabbeh_apk_301_download():
 # the path, the byte count and the mode go to the log.
 # --------------------------------------------------------------------------- #
 KEYSTORE_ENV = "MONABBEH_KEYSTORE_B64"
+NZILHA_KEYSTORE_ENV = "NZILHA_KEYSTORE_B64"
+NZILHA_KEYSTORE_PATH = os.environ.get("NZILHA_KEYSTORE_PATH") or \
+    "/var/lib/nzilha/nzilha-release.jks"
 KEYSTORE_PATH = os.environ.get("MONABBEH_KEYSTORE_PATH") or \
     "/var/lib/monabbeh/monabbeh-release-301.jks"
 
 
-def materialize_signing_key():
-    """Write the keystore from the environment, once, somewhere private."""
-    raw = (os.environ.get(KEYSTORE_ENV) or "").strip()
+def materialize_signing_key(env_name=KEYSTORE_ENV, target=None, label="keystore"):
+    """Write a keystore from the environment, once, somewhere private."""
+    raw = (os.environ.get(env_name) or "").strip()
     if not raw:
         return None
     try:
@@ -4888,7 +4903,7 @@ def materialize_signing_key():
     except Exception as exc:  # noqa: BLE001 - a bad value must not stop the site
         app.logger.warning("keystore: value is not valid base64 (%s)", type(exc).__name__)
         return None
-    path = Path(KEYSTORE_PATH)
+    path = Path(target or KEYSTORE_PATH)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         os.chmod(str(path.parent), 0o700)
@@ -4897,15 +4912,16 @@ def materialize_signing_key():
             fh.write(blob)
         os.chmod(str(tmp), 0o600)
         os.replace(str(tmp), str(path))
-        app.logger.warning("keystore: ready at %s (%d bytes, mode 600, dir 700)",
-                           path, len(blob))
+        app.logger.warning("%s: ready at %s (%d bytes, mode 600, dir 700)",
+                           label, path, len(blob))
         return path
     except Exception as exc:  # noqa: BLE001
-        app.logger.warning("keystore: could not be written (%s)", type(exc).__name__)
+        app.logger.warning("%s: could not be written (%s)", label, type(exc).__name__)
         return None
 
 
 materialize_signing_key()
+materialize_signing_key(NZILHA_KEYSTORE_ENV, NZILHA_KEYSTORE_PATH, "nzilha keystore")
 threading.Thread(target=janitor, daemon=True).start()
 threading.Thread(target=leaderboard_loop, daemon=True).start()
 
