@@ -4766,6 +4766,17 @@ def scan_apk_1021_download():
                                as_attachment=True, download_name=SCAN_APK_1021_NAME)
 
 
+SCAN_APK_1022_NAME = "scan-1.0.22.apk"
+
+
+@app.get("/download/" + SCAN_APK_1022_NAME)
+def scan_apk_1022_download():
+    """Card scanner 1.0.22 (arm64). Removes the placeholder personal data from older builds."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1022_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=SCAN_APK_1022_NAME)
+
+
 @app.get("/download/idscan-1.0.17.apk")
 def scan_apk_1017_alias():
     """Old idscan link name, kept alive for links already handed out; serves the newest build."""

@@ -530,7 +530,11 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(10))
         })
         pasteInput = android.widget.EditText(this).apply {
-            hint = "01520332188\nامنيه ماهر سعيد محمد وهبان\n31108011509405"
+            hint = """
+01000000000
+اسم تجريبي للعرض
+30001010000000
+""".trim()
             setTextColor(C_TXT)
             setHintTextColor(C_MUT)
             textSize = 15f

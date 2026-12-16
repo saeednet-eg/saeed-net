@@ -58,7 +58,11 @@ class PasteSheetActivity : AppCompatActivity() {
         })
 
         input = EditText(this).apply {
-            hint = "01520332188\nامنيه ماهر سعيد محمد وهبان\n31108011509405"
+            hint = """
+01000000000
+اسم تجريبي للعرض
+30001010000000
+""".trim()
             setTextColor(cTxt)
             setHintTextColor(cMut)
             textSize = 15f
