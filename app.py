@@ -4733,23 +4733,23 @@ def native_apk_download():
                                as_attachment=True, download_name=NATIVE_APK_NAME)
 
 
-SCAN_APK_1017_NAME = "scan-1.0.17.apk"
+SCAN_APK_1019_NAME = "scan-1.0.19.apk"
 
 
-@app.get("/download/" + SCAN_APK_1017_NAME)
-def scan_apk_1017_download():
-    """Card scanner 1.0.17 (arm64), same signing key. 1.0.16 keeps its link."""
-    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1017_NAME,
+@app.get("/download/" + SCAN_APK_1019_NAME)
+def scan_apk_1019_download():
+    """Card scanner 1.0.19 (arm64), same signing key. 1.0.18 keeps its link."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1019_NAME,
                                mimetype="application/vnd.android.package-archive",
-                               as_attachment=True, download_name=SCAN_APK_1017_NAME)
+                               as_attachment=True, download_name=SCAN_APK_1019_NAME)
 
 
 @app.get("/download/idscan-1.0.17.apk")
 def scan_apk_1017_alias():
-    """Same 1.0.17 build under the old idscan file name, for links already handed out."""
-    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1017_NAME,
+    """Old idscan link name, kept alive for links already handed out; serves the newest build."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1019_NAME,
                                mimetype="application/vnd.android.package-archive",
-                               as_attachment=True, download_name=SCAN_APK_1017_NAME)
+                               as_attachment=True, download_name=SCAN_APK_1019_NAME)
 
 
 SCAN_APK_1018_NAME = "scan-1.0.18.apk"
