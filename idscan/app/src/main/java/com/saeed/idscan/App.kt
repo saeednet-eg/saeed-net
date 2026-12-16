@@ -23,6 +23,7 @@ class App : Application() {
             try {
                 val intent = Intent(this, CrashActivity::class.java)
                     .putExtra(CrashActivity.EXTRA_TEXT, text)
+                    .putExtra("cause", Errors.cause(throwable))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 startActivity(intent)
             } catch (t: Throwable) {

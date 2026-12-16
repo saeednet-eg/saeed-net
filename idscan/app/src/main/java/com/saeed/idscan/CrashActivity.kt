@@ -39,6 +39,12 @@ class CrashActivity : AppCompatActivity() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
         root.addView(TextView(this).apply {
+            text = "السبب المحتمل: " + intent.getStringExtra("cause").orEmpty().ifBlank { "مش معروف" }
+            setTextColor(Color.parseColor("#FFD9D2"))
+            textSize = 14f
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        root.addView(TextView(this).apply {
             text = "الكود ده هو السبب — ابعتهولي وأنا أصلحه:"
             setTextColor(Color.parseColor("#8FA7A0"))
             textSize = 13f

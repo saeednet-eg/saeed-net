@@ -131,6 +131,19 @@ object SheetStore {
         saveAll(context, all)
     }
 
+    fun removeRow(context: Context, record: CardRecord) {
+        val cur = current(context)
+        val all = loadAll(context)
+        val i = all.indexOfFirst { it.id == cur.id }
+        if (i < 0) return
+        val rows = all[i].rows.toMutableList()
+        val k = rows.indexOfLast { it.file == record.file && it.date == record.date && it.name == record.name && it.mobile == record.mobile }
+        if (k < 0) return
+        rows.removeAt(k)
+        all[i] = all[i].copy(rows = rows)
+        saveAll(context, all)
+    }
+
     fun rename(context: Context, id: String, name: String) {
         val all = loadAll(context)
         val i = all.indexOfFirst { it.id == id }

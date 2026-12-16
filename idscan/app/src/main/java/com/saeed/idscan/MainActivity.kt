@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -104,12 +105,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var filterLabel: TextView
     private val ocrBySlot = arrayOfNulls<CardOcr>(2)
     private lateinit var settingsBox: LinearLayout
-    private lateinit var pasteInput: EditText
     private lateinit var sheetStatus: TextView
-    private lateinit var sheetRowsBox: LinearLayout
     private lateinit var homeCount: TextView
     private lateinit var storedBox: LinearLayout
+    private var errorCopy: Button? = null
+    private var lastErrorText: String = ""
     private lateinit var searchInput: EditText
+    private lateinit var nameInput: EditText
+    private lateinit var idInput: EditText
+    private lateinit var mobileInput: EditText
     private lateinit var modeOneBtn: Button
     private val batchCards = ArrayList<String>()
     private val cardPaths = arrayOfNulls<String>(2)
@@ -420,6 +424,8 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(12), 0, dp(4))
         }
         root.addView(status)
+        errorCopy = quietButton("انسخ التفاصيل") { copyLastError() }.apply { visibility = View.GONE }
+        root.addView(errorCopy)
         previewTitle = TextView(this).apply {
             text = getString(R.string.preview)
             setTextColor(C_TXT)
@@ -435,6 +441,7 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             setBackgroundColor(Color.WHITE)
         }
+        preview.onTap = { openViewer(pageJpeg?.absolutePath, "الصفحة") }
         root.addView(preview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         zoomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -515,7 +522,7 @@ class MainActivity : AppCompatActivity() {
         setTypeface(typeface, android.graphics.Typeface.BOLD)
         setPadding(0, dp(4), 0, dp(12))
     }
-    /** Tab 2: paste a block of text, turn it into rows and export the sheet. */
+    /** Tab 2: three fields, save, the sheets, the search, and the current sheet's table. */
     private fun buildSheetTab(): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -524,88 +531,234 @@ class MainActivity : AppCompatActivity() {
         }
         box.addView(tabTitle("شيت"))
         box.addView(TextView(this).apply {
-            text = "الصق أي عدد من السطور، والتطبيق يعرف الموبايل (11 رقم يبدأ بـ01) والرقم القومي (14 رقم) والاسم لوحده."
+            text = "اكتب الاسم والرقم القومي والموبايل، واضغط «حفظ». كل صف بيتحفظ في الشيت اللي انت عليه."
             setTextColor(C_MUT)
             textSize = 13f
-            setPadding(0, 0, 0, dp(10))
+            setPadding(0, 0, 0, dp(2))
         })
-        pasteInput = android.widget.EditText(this).apply {
-            hint = """
-01000000000
-اسم تجريبي للعرض
-30001010000000
-""".trim()
+
+        fun label(t: String) = TextView(this).apply {
+            text = t
+            setTextColor(C_TXT)
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(12), 0, dp(6))
+        }
+        fun field(hintText: String, numeric: Boolean): EditText = EditText(this).apply {
+            hint = hintText
             setTextColor(C_TXT)
             setHintTextColor(C_MUT)
             textSize = 15f
-            minLines = 5
-            gravity = Gravity.TOP or Gravity.RIGHT
-            background = round(C_SURF, 20, C_BORD, 1)
-            setPadding(dp(14), dp(14), dp(14), dp(14))
+            setSingleLine()
+            if (numeric) inputType = InputType.TYPE_CLASS_NUMBER else inputType = InputType.TYPE_CLASS_TEXT
+            background = round(C_SURF, 16, C_BORD, 1)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
         }
-        box.addView(pasteInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170)))
-        val sheetBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(10), 0, 0)
-        }
-        sheetBar.addView(quietButton("شيت جديد") { newSheet() }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(6) })
-        sheetBar.addView(quietButton("الشيتات") { showSheets() }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { leftMargin = dp(6) })
-        box.addView(sheetBar)
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(12), 0, 0) }
-        row.addView(primaryButton("حوّل") { parsePasted() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { rightMargin = dp(6) })
-        row.addView(quietButton("تصدير Excel") { exportCurrentSheet() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { leftMargin = dp(6) })
-        box.addView(row)
+
+        box.addView(label("الاسم"))
+        nameInput = field("اكتب اسم صاحب البطاقة", false)
+        box.addView(nameInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        box.addView(label("الرقم القومي"))
+        idInput = field("مثال: 30001010000000", true)
+        box.addView(idInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        box.addView(label("رقم الموبايل"))
+        mobileInput = field("مثال: 01012345678", true)
+        box.addView(mobileInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(14), 0, 0) }
+        row1.addView(primaryButton("حفظ") { saveRow() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(6) })
+        row1.addView(quietButton("تصدير إكسل") { exportCurrentSheet() }, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(6) })
+        box.addView(row1)
+
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0) }
+        row2.addView(quietButton("شيت جديد") { newSheet() }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(6) })
+        row2.addView(quietButton("الشيتات") { showSheets() }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
+        box.addView(row2)
+
         sheetStatus = TextView(this).apply {
             setTextColor(C_MUT)
             textSize = 13f
-            setPadding(0, dp(10), 0, dp(6))
+            setPadding(0, dp(10), 0, dp(4))
         }
         box.addView(sheetStatus)
-        sheetRowsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        box.addView(sheetRowsBox)
+
+        searchInput = EditText(this).apply {
+            hint = "دوّر بالاسم أو الموبايل أو الرقم القومي"
+            setTextColor(C_TXT)
+            setHintTextColor(C_MUT)
+            textSize = 14f
+            setSingleLine()
+            background = round(C_SURF, 18, C_BORD, 1)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun afterTextChanged(s: android.text.Editable?) { renderSheetRows() }
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
+        }
+        box.addView(searchInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+
+        storedBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        box.addView(storedBox)
         refreshStoredCards()
-        val scroll = ScrollView(this).apply { addView(box) }
-        return scroll
+        return ScrollView(this).apply { addView(box) }
     }
-    private fun parsePasted() {
-        val records = PasteSheetActivity.Parser.parse(pasteInput.text.toString())
-        sheetRowsBox.removeAllViews()
-        if (records.isEmpty()) {
-            sheetStatus.text = "مفيش سطور مفهومة — جرّب تلزق تاني"
+
+    /** Asks for the sheet name (default: the name it already has) and saves under it. */
+    private fun promptSheetName() {
+        val cur = SheetStore.current(this)
+        val input = EditText(this).apply {
+            setText(cur.name)
+            setSelection(cur.name.length)
+            setSingleLine()
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("اسم الشيت")
+            .setView(input)
+            .setPositiveButton("حفظ") { _, _ ->
+                val name = input.text.toString().ifBlank { cur.name }
+                SheetStore.rename(this, cur.id, name)
+                refreshStoredCards()
+                Toast.makeText(this, "اتحفظ باسم «" + name + "»", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /** Saves the three fields as one row of the current sheet. */
+    private fun saveRow() {
+        val name = nameInput.text.toString().trim()
+        val nid = normalizeDigits(idInput.text.toString()).trim()
+        val mobile = normalizeDigits(mobileInput.text.toString()).trim()
+        if (name.isEmpty() && nid.isEmpty() && mobile.isEmpty()) {
+            Toast.makeText(this, "اكتب الاسم أو الرقم أو الموبايل الأول", Toast.LENGTH_SHORT).show()
             return
         }
-        val cur = SheetStore.current(this)
-        sheetStatus.text = cur.name + ": " + cur.rows.size.toString() + " صف — اضغط «تصدير Excel» عشان تنزل الشيت"
-        records.forEachIndexed { i, r ->
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = round(C_SURF, 18, C_BORD, 1)
-                setPadding(dp(14), dp(10), dp(14), dp(10))
-            }
-            card.addView(TextView(this).apply {
-                text = (i + 1).toString() + ". " + (if (r.name.isEmpty()) "(من غير اسم)" else r.name)
-                setTextColor(C_TXT)
-                textSize = 15f
-            })
-            card.addView(TextView(this).apply {
-                text = "موبايل: " + (if (r.mobile.isEmpty()) "—" else r.mobile) +
-                    "   ·   قومي: " + (if (r.nationalId.isEmpty()) "—" else r.nationalId)
+        val before = SheetStore.current(this)
+        val record = CardRecord(
+            name = name,
+            mobile = mobile,
+            nationalId = nid,
+            file = "",
+            date = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.US).format(java.util.Date())
+        )
+        SheetStore.addRows(this, listOf(record))
+        nameInput.setText("")
+        idInput.setText("")
+        mobileInput.setText("")
+        refreshStoredCards()
+        if (before.rows.isEmpty()) promptSheetName() else
+            Toast.makeText(this, "اتضاف للشيت «" + SheetStore.current(this).name + "»", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Arabic-Indic and Persian digits to plain digits, so a pasted id is read the same. */
+    private fun normalizeDigits(text: String): String {
+        val sb = StringBuilder(text.length)
+        for (ch in text) {
+            sb.append(
+                when (ch) {
+                    in '\u0660'..'\u0669' -> ('0' + (ch - '\u0660'))
+                    in '\u06F0'..'\u06F9' -> ('0' + (ch - '\u06F0'))
+                    else -> ch
+                }
+            )
+        }
+        return sb.toString()
+    }
+
+    /** The rows of the current sheet only, as a 3-column table, filtered by the search box. */
+    private fun renderSheetRows() {
+        if (!::storedBox.isInitialized) return
+        storedBox.removeAllViews()
+        val sheet = SheetStore.current(this)
+        val query = if (::searchInput.isInitialized) searchInput.text.toString().trim() else ""
+        val rows = sheet.rows.filter {
+            query.isEmpty() || it.name.contains(query, true) || it.mobile.contains(query) || it.nationalId.contains(query)
+        }
+        storedBox.addView(tableHeader())
+        if (rows.isEmpty()) {
+            storedBox.addView(TextView(this).apply {
+                text = if (query.isEmpty()) "الشيت ده لسه فاضي" else "مفيش نتيجة للبحث ده في «" + sheet.name + "»"
                 setTextColor(C_MUT)
                 textSize = 13f
-                setPadding(0, dp(4), 0, 0)
+                setPadding(dp(4), dp(10), dp(4), dp(10))
             })
-            sheetRowsBox.addView(card, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) })
+            return
         }
-        SheetStore.addRows(this, records)
+        rows.forEach { record ->
+            storedBox.addView(tableRow(record))
+            storedBox.addView(divider())
+        }
     }
+
+    /** الاسم / الرقم القومي / رقم الموبايل — fixed header above every row. */
+    private fun tableHeader(): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = round(C_SOFT, 12, C_BORD, 1)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        row.addView(cellText("الاسم", bold = true), weight())
+        row.addView(cellText("الرقم القومي", bold = true), weight())
+        row.addView(cellText("رقم الموبايل", bold = true), weight())
+        return row
+    }
+
+    private fun tableRow(record: CardRecord): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            setOnLongClickListener {
+                val line = listOf(record.name, record.nationalId, record.mobile)
+                    .filter { it.isNotEmpty() }.joinToString(" | ")
+                if (line.isBlank()) return@setOnLongClickListener false
+                Errors.copy(this@MainActivity, line)
+                Toast.makeText(this@MainActivity, "اتنسخت", Toast.LENGTH_SHORT).show()
+                true
+            }
+        }
+        row.addView(cellText(record.name, bold = false), weight())
+        row.addView(cellText(record.nationalId, bold = false), weight())
+        row.addView(cellText(record.mobile, bold = false), weight())
+        return row
+    }
+
+    private fun cellText(value: String, bold: Boolean): TextView = TextView(this).apply {
+        text = value.ifBlank { "—" }
+        setTextColor(if (bold) C_TXT else C_TXT)
+        textSize = if (bold) 13f else 13f
+        if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        gravity = Gravity.CENTER
+        maxLines = 2
+    }
+
+    private fun weight(): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            leftMargin = dp(4)
+            rightMargin = dp(4)
+        }
+
+    private fun divider(): View = View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+        setBackgroundColor(C_BORD)
+    }
+
     /** A new empty sheet: the old ones keep their own rows. */
     private fun newSheet() {
         val sheet = SheetStore.newSheet(this)
-        sheetRowsBox.removeAllViews()
-        sheetStatus.text = sheet.name + ": 0 صف — الصق السطور واضغط «حوّل»"
-        pasteInput.setText("")
+        nameInput.setText("")
+        idInput.setText("")
+        mobileInput.setText("")
+        if (::searchInput.isInitialized) searchInput.setText("")
+        sheetStatus.text = sheet.name + ": 0 صف — الشيت الجديد فاضي، اكتب أول صف واضغط «حفظ»"
+        refreshStoredCards()
     }
 
     /** Pick an older sheet, rename it, or empty it. */
@@ -620,7 +773,6 @@ class MainActivity : AppCompatActivity() {
                 d.dismiss()
                 SheetStore.setCurrent(this, all[which].id)
                 refreshStoredCards()
-                sheetRowsBox.removeAllViews()
                 sheetStatus.text = all[which].name + ": " + all[which].rows.size + " صف"
             }
             .setNeutralButton("امسح الشيت الحالي") { _, _ ->
@@ -648,8 +800,8 @@ class MainActivity : AppCompatActivity() {
         thread {
             try {
                 val table = ArrayList<List<String>>()
-                table.add(listOf("الاسم", "الموبايل", "الرقم القومي", "الملف", "التاريخ"))
-                sheet.rows.forEach { r -> table.add(listOf(r.name, r.mobile, r.nationalId, r.file, r.date)) }
+                table.add(listOf("الاسم", "الرقم القومي", "رقم الموبايل"))
+                sheet.rows.forEach { r -> table.add(listOf(r.name, r.nationalId, r.mobile)) }
                 val safe = sheet.name.replace(" ", "-")
                 val stamp = java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.US).format(java.util.Date())
                 val file = File(filesDir, "sheet-" + safe + "-" + stamp + ".xlsx")
@@ -662,16 +814,16 @@ class MainActivity : AppCompatActivity() {
                 }
                 runOnUiThread { startActivity(Intent.createChooser(intent, "ابعت الشيت")) }
             } catch (t: Throwable) {
-                recordError(t)
-                runOnUiThread { Toast.makeText(this, "التصدير فشل", Toast.LENGTH_SHORT).show() }
+                showError("تصدير الشيت فشل — " + Errors.cause(t), t, "exportSheet")
             }
         }
     }
 
     private fun refreshStoredCards() {
-        if (!::sheetRowsBox.isInitialized) return
+        if (!::storedBox.isInitialized) return
         val sheet = SheetStore.current(this)
         sheetStatus.text = sheet.name + ": " + sheet.rows.size + " صف"
+        renderSheetRows()
     }
     /** Tab 3: the settings, as a normal list instead of a dialog. */
     private fun buildSettingsTab(): View {
@@ -747,6 +899,7 @@ class MainActivity : AppCompatActivity() {
             !crashText.isNullOrEmpty() -> crashText.lineSequence().firstOrNull() ?: "خطأ"
             else -> prefs.getString("lastError", "") ?: ""
         }
+        row("سجل الأخطاء", if (Errors.read(this).isBlank()) "فاضي" else "فيه أخطاء") { showErrorLog() }
         row("آخر خطأ", if (lastError.isEmpty()) "مفيش" else lastError.take(70)) {
             prefs.edit().putString("lastError", "").apply()
             runCatching { File(filesDir, "last-crash.txt").delete() }
@@ -923,6 +1076,7 @@ class MainActivity : AppCompatActivity() {
             !crashText.isNullOrEmpty() -> crashText.lineSequence().firstOrNull() ?: "خطأ"
             else -> prefs.getString("lastError", "") ?: ""
         }
+        row("سجل الأخطاء", if (Errors.read(this).isBlank()) "فاضي" else "فيه أخطاء") { showErrorLog() }
         row("آخر خطأ", if (lastError.isEmpty()) "مفيش" else lastError.take(60)) {
             prefs.edit().putString("lastError", "").apply()
             reopen()
@@ -965,11 +1119,74 @@ class MainActivity : AppCompatActivity() {
         }
         runOnUiThread { startActivity(Intent.createChooser(intent, "ابعت الشيت")) }
     }
+    /** Shows what actually went wrong, keeps the detail, and offers to copy it. */
+    private fun showError(userMsg: String, t: Throwable? = null, extra: String = "") {
+        val detail = Errors.log(this, userMsg, t, extra)
+        lastErrorText = userMsg + "\n\n" + detail
+        runOnUiThread {
+            if (::status.isInitialized) {
+                status.text = userMsg
+                status.setTextColor(Color.parseColor("#B3261E"))
+            }
+            errorCopy?.visibility = View.VISIBLE
+        }
+    }
+
+    private fun copyLastError() {
+        if (lastErrorText.isBlank()) return
+        Errors.copy(this, lastErrorText)
+        Toast.makeText(this, "اتنسخت — ابعتھا في رسالة", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Opens the full-screen viewer for a page or a card, or says exactly why it cannot. */
+    private fun openViewer(source: String?, title: String) {
+        if (source.isNullOrBlank()) {
+            showError("مفيش صورة أفتحها")
+            return
+        }
+        val isUri = source.startsWith("content://")
+        if (!isUri && !File(source).exists()) {
+            showError("الصورة مش موجودة — ممكن اتمسحت من التخزين")
+            return
+        }
+        try {
+            startActivity(ImageViewerActivity.intent(this, source, title))
+        } catch (t: Throwable) {
+            showError("مش قادر أفتح العارض — " + Errors.cause(t), t, "openViewer " + source.take(120))
+        }
+    }
+
+    /** The local error log: read it, copy it, or clear it. */
+    private fun showErrorLog() {
+        val text = Errors.read(this)
+        if (text.isBlank()) {
+            Toast.makeText(this, "مفيش أخطاء مسجّلة", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val box = TextView(this).apply {
+            this.text = text.takeLast(6000)
+            textSize = 11f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("سجل الأخطاء")
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setPositiveButton("انسخ") { _, _ ->
+                Errors.copy(this, text)
+                Toast.makeText(this, "اتنسخ", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("امسح") { _, _ -> Errors.clear(this) }
+            .setNegativeButton("تم", null)
+            .show()
+    }
+
     private fun recordError(t: Throwable) {
         val stamp = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.US).format(java.util.Date())
         getSharedPreferences("idscan", MODE_PRIVATE).edit()
             .putString("lastError", stamp + " — " + t.javaClass.simpleName + ": " + (t.message ?: ""))
             .apply()
+        Errors.log(this, "caught", t)
     }
     /** Wipes every card, page, cache entry and setting on the device. */
     private fun clearAllData() {
@@ -1499,7 +1716,7 @@ class MainActivity : AppCompatActivity() {
                 saveFiles()
             }
         } catch (t: Throwable) {
-            status.text = getString(R.string.error_open)
+            showError("الحفظ في الصور فشل — " + Errors.cause(t), t, "saveToGallery")
         }
     }
     /** Opens WhatsApp with the page attached; the user picks the chat there. */

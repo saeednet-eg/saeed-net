@@ -374,7 +374,9 @@ class ScanCameraActivity : AppCompatActivity() {
                     busy = false
                     shutterBtn.isEnabled = streamReady
                     hint.text = "وجّه الكاميرا على البطاقة — الإطار بيظهر لوحده"
-                    showBanner("التصوير فشل (" + exception.imageCaptureError + ") — جرّب تاني")
+                    val why = exception.imageCaptureError.toString() + " / " + (exception.message ?: "")
+                    Errors.log(this@ScanCameraActivity, "capture", exception, why)
+                    showBanner("التصوير فشل (" + exception.imageCaptureError + ") — اضغط طويل على الرسالة عشان تنسخ التفاصيل")
                 }
             })
     }
@@ -500,6 +502,11 @@ class ScanCameraActivity : AppCompatActivity() {
     private fun showBanner(text: String) {
         banner.text = text
         banner.visibility = View.VISIBLE
+        banner.setOnLongClickListener {
+            Errors.copy(this, text)
+            Toast.makeText(this, "اتنسخ", Toast.LENGTH_SHORT).show()
+            true
+        }
     }
     private fun pickFromGallery() {
         galleryLauncher.launch(

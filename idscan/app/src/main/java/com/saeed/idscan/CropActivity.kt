@@ -26,6 +26,7 @@ class CropActivity : AppCompatActivity() {
             val i = Intent(context, CropActivity::class.java)
             i.putExtra(EXTRA_IMAGE, image)
             i.putExtra(EXTRA_OUT, out)
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             if (quad != null && quad.size == 4) {
                 val arr = FloatArray(8)
                 quad.forEachIndexed { idx, p ->
@@ -83,12 +84,32 @@ class CropActivity : AppCompatActivity() {
         cancel.setOnClickListener { setResult(Activity.RESULT_CANCELED); finish() }
         ok.setOnClickListener { finishCrop() }
         thread {
-            val bmp = ImageUtil.load(this, source, 3200)
+            var bmp: Bitmap? = null
+            var problem: Throwable? = null
+            try {
+                bmp = ImageUtil.load(this, source, 3200)
+            } catch (t: Throwable) {
+                problem = t
+            }
             if (bmp == null) {
+                val cause = if (problem != null) Errors.cause(problem)
+                else if (source.startsWith("content://")) "الصلاحية على الصورة خلصت — اختارها من المعرض تاني"
+                else "الملف مش موجود — ممكن اتمسح"
+                val detail = Errors.log(this, "crop-open", problem, "opening " + source.take(160))
                 runOnUiThread {
-                    Toast.makeText(this, getString(R.string.error_open), Toast.LENGTH_LONG).show()
-                    setResult(Activity.RESULT_CANCELED)
-                    finish()
+                    androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle("مش قادر أفتح الصورة")
+                        .setMessage(cause)
+                        .setPositiveButton("انسخ التفاصيل") { _, _ ->
+                            Errors.copy(this, "مش قادر أفتح الصورة — " + cause + "\n\n" + detail)
+                            Toast.makeText(this, "اتنسخت", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("تمام") { _, _ -> }
+                        .setOnDismissListener {
+                            setResult(Activity.RESULT_CANCELED)
+                            finish()
+                        }
+                        .show()
                 }
                 return@thread
             }
@@ -107,17 +128,33 @@ class CropActivity : AppCompatActivity() {
         val bmp = bitmap ?: return
         val quad = editor.quadInImage()
         thread {
-            val filter = getSharedPreferences("idscan", MODE_PRIVATE).getInt("filter", 0)
-            val card = CardDetector.warp(bmp, quad, 2600, filter)
-            if (card == null) {
-                runOnUiThread { setResult(Activity.RESULT_CANCELED); finish() }
-                return@thread
-            }
-            val out = File(outPath)
-            ImageUtil.savePng(card, out)
-            runOnUiThread {
-                setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_OUT, out.absolutePath))
-                finish()
+            try {
+                val filter = getSharedPreferences("idscan", MODE_PRIVATE).getInt("filter", 0)
+                val card = CardDetector.warp(bmp, quad, 2600, filter)
+                if (card == null) {
+                    runOnUiThread { setResult(Activity.RESULT_CANCELED); finish() }
+                    return@thread
+                }
+                val out = File(outPath)
+                ImageUtil.savePng(card, out)
+                runOnUiThread {
+                    setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_OUT, out.absolutePath))
+                    finish()
+                }
+            } catch (t: Throwable) {
+                val cause = Errors.cause(t)
+                val detail = Errors.log(this, "crop-save", t, "writing " + outPath)
+                runOnUiThread {
+                    androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle("القص فشل")
+                        .setMessage(cause)
+                        .setPositiveButton("انسخ التفاصيل") { _, _ ->
+                            Errors.copy(this, "القص فشل — " + cause + "\n\n" + detail)
+                            Toast.makeText(this, "اتنسخت", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("تمام", null)
+                        .show()
+                }
             }
         }
     }
