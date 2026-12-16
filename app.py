@@ -4909,6 +4909,17 @@ def monabbeh_apk_301_download():
 MONABBEH_APK_310_NAME = "monabbeh-3.1.0.apk"
 
 
+TAQSNA_APK_NAME = "taqsna-1.0.0.apk"
+
+
+@app.get("/download/" + TAQSNA_APK_NAME)
+def taqsna_apk_download():
+    """طقسنا 1.0.0 — the Arabic weather app, signed with its own key."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), TAQSNA_APK_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=TAQSNA_APK_NAME)
+
+
 @app.get("/download/" + MONABBEH_APK_310_NAME)
 def monabbeh_apk_310_download():
     """The 3.1.0 build, signed with the new 3.1.0 key. 3.0.1 keeps its link."""
