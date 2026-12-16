@@ -4906,6 +4906,17 @@ def monabbeh_apk_301_download():
                                as_attachment=True, download_name=MONABBEH_APK_301_NAME)
 
 
+MONABBEH_APK_310_NAME = "monabbeh-3.1.0.apk"
+
+
+@app.get("/download/" + MONABBEH_APK_310_NAME)
+def monabbeh_apk_310_download():
+    """The 3.1.0 build, signed with the new 3.1.0 key. 3.0.1 keeps its link."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), MONABBEH_APK_310_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=MONABBEH_APK_310_NAME)
+
+
 # --------------------------------------------------------------------------- #
 # the app's signing keystore
 #
