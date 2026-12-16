@@ -4744,12 +4744,23 @@ def scan_apk_1022_download():
                                as_attachment=True, download_name=SCAN_APK_1022_NAME)
 
 
+SCAN_APK_1023_NAME = "scan-1.0.23.apk"
+
+
+@app.get("/download/" + SCAN_APK_1023_NAME)
+def scan_apk_1023_download():
+    """Card scanner 1.0.23 (arm64). 1.0.22 stays as the previous build."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1023_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=SCAN_APK_1023_NAME)
+
+
 @app.get("/download/idscan-1.0.17.apk")
 def scan_apk_1017_alias():
-    """Old idscan link name; serves the only remaining build (1.0.22)."""
-    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1022_NAME,
+    """Old idscan link name; serves the newest build."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1023_NAME,
                                mimetype="application/vnd.android.package-archive",
-                               as_attachment=True, download_name=SCAN_APK_1022_NAME)
+                               as_attachment=True, download_name=SCAN_APK_1023_NAME)
 
 
 NZILHA_APK_131_NAME = "nzilha-1.3.1.apk"
