@@ -51,6 +51,25 @@ object ThumbCache {
             main.post { if (view.tag == request) view.setImageBitmap(bmp) }
         }
     }
+    /** Decodes a file at most [maxLongest] pixels on its long side, off the UI thread. */
+    fun decodeFile(file: File, maxLongest: Int): Bitmap? = try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            null
+        } else {
+            var sample = 1
+            while (Math.max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxLongest) sample *= 2
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+        }
+    } catch (t: Throwable) {
+        null
+    }
+
     /** Forgets a source, so a rewritten card file shows its new picture. */
     fun invalidate(source: String) {
         val snapshot = memory.snapshot()

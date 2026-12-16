@@ -7,6 +7,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 /** One sheet: its own rows, its own name. */
 data class SheetRecord(
@@ -22,11 +23,21 @@ data class SheetRecord(
  * Each row belongs to exactly one sheet and the sheet the user is working on is
  * remembered by id. A new sheet starts with no rows at all and never inherits the
  * rows of the sheet before it; the old sheet keeps its own rows untouched.
+ *
+ * The file is read once and kept in memory; writes happen on a background thread so
+ * neither the keystore nor the disk is ever touched from the UI thread.
  */
 object SheetStore {
     private const val FILE_NAME = "sheets.json"
     private const val PREFS = "idscan"
     private const val KEY_CURRENT = "currentSheetId"
+
+    private val io = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "sheets-io").apply { isDaemon = true }
+    }
+    private val lock = Any()
+
+    @Volatile private var cache: MutableList<SheetRecord>? = null
 
     private fun now(): String = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date())
 
@@ -61,7 +72,24 @@ object SheetStore {
         }
     }
 
-    private fun saveAll(context: Context, sheets: List<SheetRecord>) {
+    /** The one in-memory copy. The first call reads the file; every later call is free. */
+    private fun sheets(context: Context): MutableList<SheetRecord> = synchronized(lock) {
+        cache ?: loadAll(context).toMutableList().also { cache = it }
+    }
+
+    /** True once the file has been read; the UI shows a loading line until then. */
+    fun isReady(): Boolean = cache != null
+
+    /** Reads the file on a background thread, then calls back on the UI thread. */
+    fun warm(context: Context, onReady: () -> Unit) {
+        val app = context.applicationContext
+        io.execute {
+            sheets(app)
+            android.os.Handler(android.os.Looper.getMainLooper()).post { onReady() }
+        }
+    }
+
+    private fun toJson(sheets: List<SheetRecord>): String {
         val arr = JSONArray()
         sheets.forEach { s ->
             val o = JSONObject()
@@ -84,10 +112,18 @@ object SheetStore {
             o.put("rows", ra)
             arr.put(o)
         }
-        SecureStore.write(context, File(context.filesDir, FILE_NAME), arr.toString())
+        return arr.toString()
     }
 
-    fun all(context: Context): List<SheetRecord> = loadAll(context)
+    /** Serialises now (cheap) and encrypts + writes on the io thread (never on the UI thread). */
+    private fun persist(context: Context, sheets: List<SheetRecord>) {
+        val text = toJson(sheets)
+        val app = context.applicationContext
+        val file = File(app.filesDir, FILE_NAME)
+        io.execute { SecureStore.write(app, file, text) }
+    }
+
+    fun all(context: Context): List<SheetRecord> = sheets(context).toList()
 
     fun setCurrent(context: Context, id: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -96,7 +132,7 @@ object SheetStore {
 
     /** The sheet the user is on. Creates the very first sheet on demand. */
     fun current(context: Context): SheetRecord {
-        val all = loadAll(context)
+        val all = sheets(context)
         val id = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CURRENT, null)
         all.firstOrNull { it.id == id }?.let { return it }
         if (all.isNotEmpty()) {
@@ -108,7 +144,7 @@ object SheetStore {
 
     /** A brand-new empty sheet. Every older sheet stays exactly as it was. */
     fun newSheet(context: Context): SheetRecord {
-        val all = loadAll(context)
+        val all = sheets(context)
         val sheet = SheetRecord(
             id = "s" + System.currentTimeMillis(),
             name = "شيت " + (all.size + 1),
@@ -116,7 +152,7 @@ object SheetStore {
             rows = emptyList()
         )
         all.add(sheet)
-        saveAll(context, all)
+        persist(context, all.toList())
         setCurrent(context, sheet.id)
         return sheet
     }
@@ -124,16 +160,16 @@ object SheetStore {
     fun addRows(context: Context, records: List<CardRecord>) {
         if (records.isEmpty()) return
         val cur = current(context)
-        val all = loadAll(context)
+        val all = sheets(context)
         val i = all.indexOfFirst { it.id == cur.id }
         if (i < 0) return
         all[i] = all[i].copy(rows = all[i].rows + records)
-        saveAll(context, all)
+        persist(context, all.toList())
     }
 
     fun removeRow(context: Context, record: CardRecord) {
         val cur = current(context)
-        val all = loadAll(context)
+        val all = sheets(context)
         val i = all.indexOfFirst { it.id == cur.id }
         if (i < 0) return
         val rows = all[i].rows.toMutableList()
@@ -141,29 +177,29 @@ object SheetStore {
         if (k < 0) return
         rows.removeAt(k)
         all[i] = all[i].copy(rows = rows)
-        saveAll(context, all)
+        persist(context, all.toList())
     }
 
     fun rename(context: Context, id: String, name: String) {
-        val all = loadAll(context)
+        val all = sheets(context)
         val i = all.indexOfFirst { it.id == id }
         if (i < 0 || name.isBlank()) return
         all[i] = all[i].copy(name = name.trim())
-        saveAll(context, all)
+        persist(context, all.toList())
     }
 
     fun clearRows(context: Context, id: String) {
-        val all = loadAll(context)
+        val all = sheets(context)
         val i = all.indexOfFirst { it.id == id }
         if (i < 0) return
         all[i] = all[i].copy(rows = emptyList())
-        saveAll(context, all)
+        persist(context, all.toList())
     }
 
     fun delete(context: Context, id: String) {
-        val all = loadAll(context)
+        val all = sheets(context)
         all.removeAll { it.id == id }
-        saveAll(context, all)
+        persist(context, all.toList())
         if (context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CURRENT, null) == id) {
             all.lastOrNull()?.let { setCurrent(context, it.id) }
         }

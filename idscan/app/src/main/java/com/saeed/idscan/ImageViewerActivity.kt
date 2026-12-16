@@ -157,16 +157,32 @@ class ImageViewerActivity : AppCompatActivity() {
         }
         image.onTap = { chrome.visibility = if (chrome.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
 
+        // Two steps: a small copy lands almost instantly, then the size the screen can show.
         thread {
-            var bmp: Bitmap? = null
+            var small: Bitmap? = null
             var problem: Throwable? = null
             try {
-                bmp = load(source)
+                small = decode(source, dp(700))
+            } catch (t: Throwable) {
+                problem = t
+            }
+            if (small != null) {
+                val first = small
+                runOnUiThread {
+                    loading.text = "بحمّل التفاصيل…"
+                    bitmap = first
+                    image.setImageBitmap(first)
+                }
+            }
+            val target = Math.min(Math.max(screenWidth(), screenHeight()), 2048)
+            var big: Bitmap? = null
+            try {
+                big = decode(source, target)
             } catch (t: Throwable) {
                 problem = t
             }
             runOnUiThread {
-                if (bmp == null) {
+                if (big == null && small == null) {
                     val cause = if (problem != null) Errors.cause(problem) else describeMissing(source)
                     val extra = "opening " + source.take(200)
                     failure = "مش قادر أفتح الصورة — " + cause + "\n\n" + Errors.log(this, "viewer", problem, extra)
@@ -176,24 +192,31 @@ class ImageViewerActivity : AppCompatActivity() {
                     return@runOnUiThread
                 }
                 loading.visibility = View.GONE
-                bitmap = bmp
-                image.setImageBitmap(bmp)
+                if (big != null && big !== bitmap) {
+                    val old = bitmap
+                    bitmap = big
+                    image.setImageBitmap(big)
+                    if (old != null && !old.isRecycled) old.recycle()
+                }
             }
         }
     }
 
-    /** A plain path or a content:// URI, decoded small enough to fit in memory. */
-    private fun load(source: String): Bitmap? {
+    /**
+     * A plain path or a content:// URI, decoded to at most [maxLongest] pixels on the long
+     * side. Never the full 2480×3159 page: that is what froze the phone before.
+     */
+    private fun decode(source: String, maxLongest: Int): Bitmap? {
         val uri = if (source.startsWith("content://") || source.startsWith("file://")) Uri.parse(source) else null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         stream(uri, source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         val longest = Math.max(bounds.outWidth, bounds.outHeight)
-        while (longest / sample > 3000) sample *= 2
+        while (longest / (sample * 2) >= maxLongest) sample *= 2
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inPreferredConfig = if (maxLongest > 900) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
         }
         return try {
             stream(uri, source)?.use { BitmapFactory.decodeStream(it, null, opts) }
@@ -203,6 +226,9 @@ class ImageViewerActivity : AppCompatActivity() {
             stream(uri, source)?.use { BitmapFactory.decodeStream(it, null, opts) }
         }
     }
+
+    private fun screenWidth() = resources.displayMetrics.widthPixels
+    private fun screenHeight() = resources.displayMetrics.heightPixels
 
     private fun stream(uri: Uri?, source: String): InputStream? =
         if (uri != null) contentResolver.openInputStream(uri) else File(source).inputStream()

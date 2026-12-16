@@ -75,15 +75,24 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "اعمل صفحة الأول", Toast.LENGTH_SHORT).show()
             return
         }
-        try {
-            val bmp = android.graphics.BitmapFactory.decodeFile(jpeg.absolutePath) ?: return
-            val helper = androidx.print.PrintHelper(this)
-            helper.scaleMode = androidx.print.PrintHelper.SCALE_MODE_FIT
-            helper.colorMode = androidx.print.PrintHelper.COLOR_MODE_COLOR
-            helper.printBitmap("S can - " + jpeg.name, bmp)
-        } catch (t: Throwable) {
-            recordError(t)
-            Toast.makeText(this, "الطباعة مش متاحة", Toast.LENGTH_SHORT).show()
+        thread {
+            try {
+                val bmp = ThumbCache.decodeFile(jpeg, 2000) ?: return@thread
+                runOnUiThread {
+                    try {
+                        val helper = androidx.print.PrintHelper(this)
+                        helper.scaleMode = androidx.print.PrintHelper.SCALE_MODE_FIT
+                        helper.colorMode = androidx.print.PrintHelper.COLOR_MODE_COLOR
+                        helper.printBitmap("S can - " + jpeg.name, bmp)
+                    } catch (t: Throwable) {
+                        recordError(t)
+                        Toast.makeText(this, "الطباعة مش متاحة", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (t: Throwable) {
+                recordError(t)
+                runOnUiThread { Toast.makeText(this, "الطباعة مش متاحة", Toast.LENGTH_SHORT).show() }
+            }
         }
     }
 
@@ -176,7 +185,9 @@ class MainActivity : AppCompatActivity() {
         sheetIndex = getSharedPreferences("idscan", MODE_PRIVATE).getInt("sheet", 0)
         if (sheetIndex !in PageComposer.SHEETS.indices) sheetIndex = 0
         setContentView(buildUi())
-        CardDetector.ensureLoaded()
+        // OpenCV and the encrypted sheet file are both slow; never on the UI thread
+        thread { CardDetector.ensureLoaded() }
+        SheetStore.warm(this) { refreshStoredCards() }
         updateBuildState()
     }
     // ---------- UI ----------
@@ -275,27 +286,47 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(C_BG)
             setPadding(dp(20), dp(16), dp(20), dp(28))
         }
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titles.addView(TextView(this).apply {
+        // The app mark: the chosen icon in a dark circle, the name right under it.
+        // It is added above the tabs, so it stays put on every tab.
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(C_BG)
+            setPadding(dp(20), dp(16), dp(20), dp(6))
+        }
+        val badge = FrameLayout(this).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.parseColor("#0B1412"))
+                setStroke(dp(1), Color.parseColor("#2A3B35"))
+            }
+        }
+        badge.addView(ImageView(this).apply {
+            setImageResource(R.drawable.logo_badge)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        brand.addView(badge, LinearLayout.LayoutParams(dp(72), dp(72)))
+        brand.addView(TextView(this).apply {
             text = getString(R.string.app_name)
             setTextColor(C_TXT)
-            textSize = 27f
+            textSize = 21f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(7), 0, 0)
         })
-        titles.addView(TextView(this).apply {
+        brand.addView(TextView(this).apply {
             text = "by Saeed team"
             setTextColor(C_MUT)
-            textSize = 12f
-            setPadding(0, dp(2), 0, 0)
+            textSize = 11f
+            setPadding(0, dp(1), 0, 0)
         })
-        titles.addView(TextView(this).apply {
+
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(TextView(this).apply {
             text = getString(R.string.subtitle)
             setTextColor(C_MUT)
-            textSize = 13f
-            setPadding(0, dp(4), 0, 0)
-        })
-        header.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            textSize = 12f
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         header.addView(quietButton("الإعدادات") { if (tabViews.isNotEmpty()) showTab(tabViews, 2) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
         root.addView(header)
         // hero + primary action
@@ -329,8 +360,6 @@ class MainActivity : AppCompatActivity() {
         root.addView(modeRow)
         root.addView(quietButton("دفعة — صوّر كذا بطاقة ورا بعض") { shootBatch() },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(8) })
-        root.addView(quietButton("دفعة — صوّر كذا بطاقة ورا بعض") { shootBatch() },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(8) })
         root.addView(sectionLabel("الورقة"))
         val sheetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         sheetButtons.clear()
@@ -343,9 +372,10 @@ class MainActivity : AppCompatActivity() {
             }
             val thumb = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                PageComposer.loadSheet(this@MainActivity, sheet.asset)?.let { setImageBitmap(it) }
             }
             cell.addView(thumb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(130)))
+            // 2480 px template, decoded small and off the UI thread, then cached
+            ThumbCache.load(this, "asset:" + sheet.asset, thumb, dp(170), dp(210))
             cell.addView(TextView(this).apply {
                 text = sheet.label
                 setTextColor(C_TXT)
@@ -503,6 +533,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(C_BG)
         }
+        box.addView(brand, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         box.addView(host, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         box.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         showTab(tabs, 0)
@@ -593,7 +624,12 @@ class MainActivity : AppCompatActivity() {
             background = round(C_SURF, 18, C_BORD, 1)
             setPadding(dp(14), dp(10), dp(14), dp(10))
             addTextChangedListener(object : android.text.TextWatcher {
-                override fun afterTextChanged(s: android.text.Editable?) { renderSheetRows() }
+                private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                private val tick = Runnable { renderSheetRows() }
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    handler.removeCallbacks(tick)
+                    handler.postDelayed(tick, 250)
+                }
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
@@ -605,7 +641,12 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(10), 0, 0)
         }
         box.addView(storedBox)
-        refreshStoredCards()
+        if (SheetStore.isReady()) {
+            refreshStoredCards()
+        } else {
+            sheetStatus.text = "بيحمّل الشيت…"
+            SheetStore.warm(this) { refreshStoredCards() }
+        }
         return ScrollView(this).apply { addView(box) }
     }
 
@@ -674,6 +715,7 @@ class MainActivity : AppCompatActivity() {
     /** The rows of the current sheet only, as a 3-column table, filtered by the search box. */
     private fun renderSheetRows() {
         if (!::storedBox.isInitialized) return
+        if (!SheetStore.isReady()) return
         storedBox.removeAllViews()
         val sheet = SheetStore.current(this)
         val query = if (::searchInput.isInitialized) searchInput.text.toString().trim() else ""
@@ -821,6 +863,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshStoredCards() {
         if (!::storedBox.isInitialized) return
+        if (!SheetStore.isReady()) return
         val sheet = SheetStore.current(this)
         sheetStatus.text = sheet.name + ": " + sheet.rows.size + " صف"
         renderSheetRows()
@@ -1482,7 +1525,7 @@ class MainActivity : AppCompatActivity() {
                     pageJpeg = pageFiles.firstOrNull()
                     pagePdf = if (pdf.exists()) pdf else null
                     if (first != null && !first.isRecycled) {
-                        preview.setImageBitmap(first)
+                        preview.setImageBitmap(previewCopy(first))
                         preview.visibility = View.VISIBLE
                         zoomRow.visibility = View.VISIBLE
                         previewTitle.visibility = View.VISIBLE
@@ -1612,13 +1655,31 @@ class MainActivity : AppCompatActivity() {
         val thumb = if (slot == 0) frontThumb else backThumb
         val edit = if (slot == 0) frontEdit else backEdit
         if (path != null) {
-            thumb.setImageURI(Uri.fromFile(File(path)))
+            ThumbCache.load(this, path, thumb, dp(150), dp(150))
             edit.isEnabled = true
         } else {
             thumb.setImageDrawable(null)
             edit.isEnabled = false
         }
     }
+    /** A screen-sized copy of the page; the full-resolution one is only for the files. */
+    private fun previewCopy(src: Bitmap): Bitmap = try {
+        val longest = Math.max(src.width, src.height)
+        val cap = dp(1600)
+        if (longest <= cap) src else {
+            val f = cap.toFloat() / longest
+            Bitmap.createScaledBitmap(
+                src,
+                Math.max(1, (src.width * f).toInt()),
+                Math.max(1, (src.height * f).toInt()),
+                true
+            )
+        }
+    } catch (t: Throwable) {
+        recordError(t)
+        src
+    }
+
     private fun updateBuildState() {
         buildBtn.isEnabled = cardPaths[0] != null || cardPaths[1] != null
         buildBtn.alpha = if (buildBtn.isEnabled) 1f else 0.5f
@@ -1671,7 +1732,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 pageJpeg = if (jpeg.exists()) jpeg else null
                 pagePdf = if (pdf.exists()) pdf else null
-                preview.setImageBitmap(page)
+                preview.setImageBitmap(previewCopy(page))
                 preview.visibility = View.VISIBLE
                 zoomRow.visibility = View.VISIBLE
                 previewTitle.visibility = View.VISIBLE
@@ -1693,8 +1754,15 @@ class MainActivity : AppCompatActivity() {
         val jpeg = pageJpeg ?: return
         val target = File(getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: filesDir, jpeg.name)
         target.parentFile?.mkdirs()
-        jpeg.copyTo(target, overwrite = true)
-        status.text = getString(R.string.saved, target.absolutePath)
+        status.text = "بيحفظ…"
+        thread {
+            try {
+                jpeg.copyTo(target, overwrite = true)
+                runOnUiThread { status.text = getString(R.string.saved, target.absolutePath) }
+            } catch (t: Throwable) {
+                runOnUiThread { showError("الحفظ في الصور فشل — " + Errors.cause(t), t, "saveFiles") }
+            }
+        }
     }
     private fun saveToGallery() {
         val jpeg = pageJpeg ?: return

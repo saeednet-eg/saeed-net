@@ -19,25 +19,37 @@ import javax.crypto.spec.GCMParameterSpec
 object SecureStore {
     private const val ALIAS = "idscan_data_key"
     private const val PREFIX = "enc1:"
-    private fun key(): SecretKey? = try {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey ?: run {
-            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-            generator.init(
-                KeyGenParameterSpec.Builder(
-                    ALIAS,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-                )
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .build()
-            )
-            generator.generateKey()
+    /** The keystore key, fetched once per process: a keystore hit on every read was freezing the UI. */
+    @Volatile private var cachedKey: SecretKey? = null
+
+    private fun key(): SecretKey? {
+        cachedKey?.let { return it }
+        synchronized(this) {
+            cachedKey?.let { return it }
+            val k = try {
+                val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                (store.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey ?: run {
+                    val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+                    generator.init(
+                        KeyGenParameterSpec.Builder(
+                            ALIAS,
+                            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                        )
+                            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                            .setKeySize(256)
+                            .build()
+                    )
+                    generator.generateKey()
+                }
+            } catch (t: Throwable) {
+                null
+            }
+            if (k != null) cachedKey = k
+            return k
         }
-    } catch (t: Throwable) {
-        null
     }
+
     fun write(context: Context, file: File, text: String) {
         file.parentFile?.mkdirs()
         val secret = key()
