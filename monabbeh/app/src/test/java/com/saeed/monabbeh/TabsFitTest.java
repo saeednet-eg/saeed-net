@@ -51,7 +51,7 @@ public class TabsFitTest {
             assertTrue("«" + t.getText() + "» needs " + Math.round(line) + "px but its pill has "
                     + Math.round(room) + "px", line <= room + 0.5f);
         }
-        assertEquals("all seven sections should be in the bar", 7, tabs);
+        assertEquals("all eight sections should be in the bar", 8, tabs);
     }
 
     @Test

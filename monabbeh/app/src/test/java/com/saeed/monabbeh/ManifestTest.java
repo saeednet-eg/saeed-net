@@ -31,7 +31,8 @@ public class ManifestTest {
     private static final Class<?>[] ACTIVITIES = {
             MainActivity.class, OnboardingActivity.class, EditAlarmActivity.class,
             PrayerActivity.class, AdhkarActivity.class, ProfileActivity.class, SettingsActivity.class,
-            RingActivity.class, AssistantActivity.class, AdminActivity.class, BedtimeActivity.class,
+            RingActivity.class, AssistantActivity.class, SunanActivity.class,
+            SendMeActivity.class, BedtimeActivity.class,
             QuranVerseActivity.class, VoiceActivity.class, SleepStatsActivity.class,
             WeatherActivity.class};
 
@@ -40,7 +41,7 @@ public class ManifestTest {
     private static final Class<?>[] RECEIVERS = {QuranReceiver.class, ClockWidget.class,
             PrayerWidget.class,
             GeofenceReceiver.class, AlarmReceiver.class, PrayerReceiver.class, BootReceiver.class,
-            AdhkarReceiver.class};
+            AdhkarReceiver.class, SunanReceiver.class, SendMeReceiver.class};
 
     private Context ctx() {
         return RuntimeEnvironment.getApplication();

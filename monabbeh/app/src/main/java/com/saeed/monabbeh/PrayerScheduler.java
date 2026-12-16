@@ -80,8 +80,8 @@ public class PrayerScheduler {
                         if (pre > now + 2000L) set(am, exact, pre, pi(c, i, true, base + 1));
                     }
                 }
-                if (Admin.dhikrOn(c, i)) {
-                    long dh = when + Admin.dhikrMin(c) * 60000L;
+                if (Prefs.dhikrOn(c, i)) {
+                    long dh = when + Prefs.dhikrMin(c) * 60000L;
                     if (dh > now + 2000L) set(am, exact, dh, piDhikr(c, i, 600 + d * 24 + i * 2));
                 }
             }

@@ -65,6 +65,17 @@
             android:parentActivityName=".MainActivity" />
 
         <activity
+            android:name=".SunanActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
+
+        <activity
+            android:name=".SendMeActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".ProfileActivity"
             android:exported="false"
             android:parentActivityName=".MainActivity" />
@@ -118,6 +129,14 @@
         </receiver>
 
         <receiver
+            android:name=".SunanReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".SendMeReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".QuranReceiver"
             android:exported="false">
             <intent-filter>
@@ -143,11 +162,6 @@
 
         <activity
             android:name=".AssistantActivity"
-            android:exported="false"
-            android:theme="@style/AppTheme" />
-
-        <activity
-            android:name=".AdminActivity"
             android:exported="false"
             android:theme="@style/AppTheme" />
 

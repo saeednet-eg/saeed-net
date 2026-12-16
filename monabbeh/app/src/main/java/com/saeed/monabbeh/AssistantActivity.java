@@ -16,9 +16,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * «المساعد»: a small chat inside the app. The key lives in the admin section,
- * the conversation stays on this phone, and every failure is one clear line of
- * Arabic instead of a crash.
+ * «المساعد»: a small chat inside the app. His Gemini key is entered right here
+ * and kept in the phone's keystore, the conversation stays on this phone, and
+ * every failure is one clear line of Arabic instead of a crash.
  */
 public class AssistantActivity extends Activity {
 
@@ -71,16 +71,47 @@ public class AssistantActivity extends Activity {
         bar.addView(sendBtn);
         root.addView(bar);
 
-        setContentView(Ui.swipe(this, 5, root));
+        setContentView(Ui.swipe(this, 7, root));
         Ui.insets(this, root);
         paint();
         if (!AiKey.has(this)) {
-            // a banner, not a chat bubble: it is a setup hint, not part of the conversation
+            // a card, not a chat bubble: it is a setup step, not part of the conversation
             LinearLayout banner = Ui.card(this);
-            TextView bt = Ui.text(this,
-                    Tr.t("لسه مفيش مفتاح. افتح قسم الإدارة ← المساعد وحط مفتاح Gemini بتاعك، وبعدها ارجع هنا."),
-                    12, Ui.DIM);
-            banner.addView(bt);
+            banner.addView(Ui.text(this, Tr.t("لسه مفيش مفتاح للمساعد."), 14, Ui.TEXT));
+            Ui.gap(this, banner, 4);
+            banner.addView(Ui.text(this,
+                    Tr.t("هات مفتاح Gemini من aistudio.google.com ← Get API key، والصقه هنا. المفتاح بيتحفظ في تشفير على الموبايل ومش بيطلع منه."),
+                    12, Ui.DIM));
+            Ui.gap(this, banner, 8);
+            final EditText keyBox = new EditText(this);
+            keyBox.setHint(Tr.t("مفتاح Gemini"));
+            keyBox.setHintTextColor(Ui.DIM);
+            keyBox.setTextColor(Ui.TEXT);
+            keyBox.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                    | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            keyBox.setBackground(Ui.roundStroke(Ui.CARD2, Ui.dp(this, 14), Ui.STROKE, Ui.dp(this, 1)));
+            keyBox.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+            banner.addView(keyBox);
+            Ui.gap(this, banner, 8);
+            final TextView note = Ui.text(this, "", 12, Ui.RED);
+            Button saveKey = Ui.button(this, Tr.t("احفظ المفتاح"));
+            saveKey.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    String k = keyBox.getText().toString().trim();
+                    if (k.length() < 10) {
+                        note.setText(Tr.t("المفتاح قصير — الصق المفتاح كامل."));
+                        return;
+                    }
+                    if (AiKey.save(AssistantActivity.this, k)) {
+                        recreate();
+                    } else {
+                        note.setText(Tr.t("مش قادر أحفظ المفتاح على الجهاز ده."));
+                    }
+                }
+            });
+            banner.addView(saveKey);
+            banner.addView(note);
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             blp.setMargins(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), 0);

@@ -19,6 +19,8 @@ public class Notify {
     public static final String CH_BRIEF = "brief_v1";
     public static final String CH_VERSE = "quran_verse_v1";
     public static final String CH_DHIKR = "adhkar_prayer_v1";
+    public static final String CH_SUNAN = "sunan_prayer_v1";
+    public static final String CH_SENDME = "sendme_v1";
 
     public static void ensureChannels(Context c) {
         if (Build.VERSION.SDK_INT < 26) return;
@@ -72,11 +74,22 @@ public class Notify {
         NotificationChannel brief = new NotificationChannel(CH_BRIEF, Tr.t("البريف الصوتي"), NotificationManager.IMPORTANCE_DEFAULT);
         brief.enableVibration(false);
         nm.createNotificationChannel(brief);
+
+        NotificationChannel sunan = new NotificationChannel(CH_SUNAN, Tr.t("سنن بعد الصلاة"), NotificationManager.IMPORTANCE_DEFAULT);
+        sunan.enableVibration(true);
+        sunan.setDescription(Tr.t("تذكير بالسنن الرواتب بعد كل فرض"));
+        nm.createNotificationChannel(sunan);
+
+        NotificationChannel sendMe = new NotificationChannel(CH_SENDME, Tr.t("إرسال مني"), NotificationManager.IMPORTANCE_HIGH);
+        sendMe.enableVibration(true);
+        sendMe.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        sendMe.setDescription(Tr.t("رسائل يكتبها المستخدم وتوصل كإشعار في وقتها"));
+        nm.createNotificationChannel(sendMe);
     }
 
     /** The adhan sound the admin section currently points at (bundled or his own). */
     public static Uri adhanUri(Context c) {
-        return Uri.parse(Admin.adhanUriString(c));
+        return Uri.parse(Prefs.adhanUriString(c));
     }
 
     /**
@@ -84,8 +97,8 @@ public class Notify {
      * sound at creation, so a new file needs its own channel to actually play.
      */
     public static String prayerChannel(Context c) {
-        if (!Admin.customAdhan(c)) return CH_PRAYER;
-        return "prayer_snd_" + Integer.toHexString(Admin.adhanUriString(c).hashCode());
+        if (!Prefs.customAdhan(c)) return CH_PRAYER;
+        return "prayer_snd_" + Integer.toHexString(Prefs.adhanUriString(c).hashCode());
     }
 
     /** The short chime, for prayers set to «نغمة قصيرة». */
@@ -105,7 +118,7 @@ public class Notify {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         boolean chime = "chime".equals(new Store(c).prayerSound(idx));
-        if (!chime) Admin.bumpAdhanPlays(c);
+        if (!chime) Prefs.bumpAdhanPlays(c);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(c, chime ? CH_PRAYER_CHIME : prayerChannel(c))
                 : new Notification.Builder(c);
@@ -198,6 +211,44 @@ public class Notify {
                 .setContentIntent(open(c, AdhkarActivity.class, 9700 + idx));
         try {
             nm.notify(9700 + idx, b.build());
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** The sunan of one prayer, a few minutes after its adhan. */
+    public static void sunan(Context c, int idx) {
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        String text = Sunan.reminder(idx);
+        if (text.length() == 0) return;
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(c, CH_SUNAN) : new Notification.Builder(c);
+        b.setSmallIcon(R.drawable.ic_small)
+                .setContentTitle(Tr.t("سنن صلاة ") + PrayerTimes.name(idx))
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setAutoCancel(true)
+                .setContentIntent(open(c, SunanActivity.class, 9810 + idx));
+        try {
+            nm.notify(9810 + idx, b.build());
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** A message the user wrote for himself. */
+    public static void sendMe(Context c, String text) {
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(c, CH_SENDME) : new Notification.Builder(c);
+        b.setSmallIcon(R.drawable.ic_small)
+                .setContentTitle(Tr.t("رسالتك"))
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setAutoCancel(true)
+                .setContentIntent(open(c, SendMeActivity.class, 9820));
+        try {
+            nm.notify(9820, b.build());
         } catch (Exception ignored) {
         }
     }

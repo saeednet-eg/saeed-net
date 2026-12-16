@@ -265,23 +265,6 @@ public class Ui {
         root.requestApplyInsets();
     }
 
-    /**
-     * When the admin section hid this part of the app, draw a plain "locked"
-     * screen instead of the page. Returns true when it blocked.
-     */
-    public static boolean blockIfHidden(Activity a, String key, String title) {
-        if (!Admin.hidden(a, key)) return false;
-        LinearLayout root = root(a);
-        root.addView(header(a, title));
-        TextView t = text(a, Tr.t("القسم ده مقفول من إعدادات التطبيق."), 15, DIM);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(0, dp(a, 60), 0, 0);
-        root.addView(t);
-        a.setContentView(root);
-        insets(a, root);
-        return true;
-    }
-
     /** Wraps a section page in the swipe host so a finger drag changes section. */
     public static View swipe(Activity a, int index, LinearLayout page) {
         return new Swipe(a, index, page);
@@ -300,17 +283,16 @@ public class Ui {
     }
 
     /**
-     * The section bar: pills in a horizontal scroller. Seven sections cannot be
+     * The section bar: pills in a horizontal scroller. Eight sections cannot be
      * squeezed into a phone width without cutting Arabic labels, so the row
      * scrolls and the current pill is scrolled into view.
      */
     public static View header(final Activity a, final String current) {
-        String[] names = {Tr.t("المنبه"), Tr.t("الصلاة"), Tr.t("الأذكار"), Tr.t("الإعدادات"),
-                Tr.t("حسابي"), Tr.t("المساعد"), Tr.t("الإدارة")};
+        String[] names = {Tr.t("المنبه"), Tr.t("الصلاة"), Tr.t("الأذكار"), Tr.t("السنن"),
+                Tr.t("إرسال مني"), Tr.t("الإعدادات"), Tr.t("حسابي"), Tr.t("المساعد")};
         Class<?>[] targets = {MainActivity.class, PrayerActivity.class, AdhkarActivity.class,
-                SettingsActivity.class, ProfileActivity.class, AssistantActivity.class,
-                AdminActivity.class};
-        String[] keys = {"", Admin.SEC_PRAYER, Admin.SEC_ADHKAR, "", Admin.SEC_PROFILE, "", ""};
+                SunanActivity.class, SendMeActivity.class, SettingsActivity.class,
+                ProfileActivity.class, AssistantActivity.class};
         int found = 0;
         for (int i = 0; i < names.length; i++) if (names[i].equals(current)) found = i;
         final int curIdx = found;
@@ -322,7 +304,6 @@ public class Ui {
         bar.setBackgroundColor(BG);
         final View[] selectedView = new View[1];
         for (int i = 0; i < names.length; i++) {
-            if (keys[i].length() > 0 && Admin.hidden(a, keys[i])) continue;
             final Class<?> target = targets[i];
             final int to = i;
             final boolean sel = i == curIdx;

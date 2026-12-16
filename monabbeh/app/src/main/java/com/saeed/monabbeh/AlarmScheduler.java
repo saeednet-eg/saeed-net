@@ -73,7 +73,7 @@ public class AlarmScheduler {
         double tz = PrayerTimes.tzHoursFor(day);
         double[] t = PrayerTimes.compute(s.lat(), s.lon(), tz, day.get(Calendar.YEAR),
                 day.get(Calendar.MONTH) + 1, day.get(Calendar.DAY_OF_MONTH), s.method());
-        double hours = t[idx] + (Admin.offset(c, idx) + a.prayerOffsetMin) / 60.0;
+        double hours = t[idx] + (Prefs.offset(c, idx) + a.prayerOffsetMin) / 60.0;
         return PrayerScheduler.millisAt(day, hours);
     }
 

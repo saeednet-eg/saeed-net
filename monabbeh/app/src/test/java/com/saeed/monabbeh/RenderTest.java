@@ -178,9 +178,28 @@ public class RenderTest {
     }
 
     @Test
-    public void admin() throws Exception {
-        Admin.setLockOn(c, false);
-        shoot(Robolectric.buildActivity(AdminActivity.class).setup().get(), "admin");
+    public void sunan() throws Exception {
+        shootFull(Robolectric.buildActivity(SunanActivity.class).setup().get(), "sunan");
+    }
+
+    @Test
+    public void sendMe() throws Exception {
+        SendMe.Item it = new SendMe.Item();
+        it.text = "اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبِيِّنَا مُحَمَّدٍ ﷺ";
+        it.hh = 8;
+        it.mm = 0;
+        it.repeat = SendMe.DAILY;
+        it.on = true;
+        SendMe.upsert(c, it);
+        SendMe.Item once = new SendMe.Item();
+        once.text = "أذكار المساء";
+        once.hh = 18;
+        once.mm = 30;
+        once.repeat = SendMe.WEEKLY;
+        once.dow = java.util.Calendar.FRIDAY;
+        once.on = false;
+        SendMe.upsert(c, once);
+        shootFull(Robolectric.buildActivity(SendMeActivity.class).setup().get(), "sendme");
     }
 
     @Test

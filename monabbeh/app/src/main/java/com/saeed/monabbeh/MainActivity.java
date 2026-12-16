@@ -149,11 +149,12 @@ public class MainActivity extends Activity {
 
     /** The sections that do not get their own place in the floating bar. */
     private void moreSheet() {
-        final Class<?>[] targets = {PrayerActivity.class, ProfileActivity.class,
-                SleepStatsActivity.class, WeatherActivity.class, SettingsActivity.class,
-                AssistantActivity.class, AdminActivity.class};
-        final String[] names = {Tr.t("الصلاة"), Tr.t("حسابي"), Tr.t("إحصائيات النوم"),
-                Tr.t("الطقس"), Tr.t("الإعدادات"), Tr.t("المساعد"), Tr.t("الإدارة")};
+        final Class<?>[] targets = {PrayerActivity.class, SunanActivity.class,
+                SendMeActivity.class, ProfileActivity.class, SleepStatsActivity.class,
+                WeatherActivity.class, SettingsActivity.class, AssistantActivity.class};
+        final String[] names = {Tr.t("الصلاة"), Tr.t("السنن"), Tr.t("إرسال مني"),
+                Tr.t("حسابي"), Tr.t("إحصائيات النوم"), Tr.t("الطقس"), Tr.t("الإعدادات"),
+                Tr.t("المساعد")};
         new android.app.AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle(Tr.t("المزيد"))
                 .setItems(names, new android.content.DialogInterface.OnClickListener() {
@@ -436,7 +437,7 @@ public class MainActivity extends Activity {
         if (sig.equals(lastListSig) && list.getChildCount() > 0) return;
         lastListSig = sig;
         list.removeAllViews();
-        if (!Admin.hidden(this, Admin.SEC_ADHKAR_CARD)) {
+        if (true) {
             list.addView(adhkarCard());
             Ui.gap(this, list, 10);
         }

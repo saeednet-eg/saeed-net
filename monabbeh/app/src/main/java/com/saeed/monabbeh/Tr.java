@@ -280,8 +280,6 @@ public class Tr {
         put("أحسن أوقات النوم", "Best bedtimes");
         put("تذكير النوم", "Bedtime reminder");
         put("وقت النوم", "Bedtime");
-        put("قسم الإدارة", "Admin section");
-        put("قسم الإدارة باسورد", "Admin password");
         put("القسم ده مقفول من إعدادات التطبيق.", "This section is turned off in the app settings.");
         put("منبه مكان", "Place alarm");
         put("إزاي يتحدد الوقت", "How the time is set");

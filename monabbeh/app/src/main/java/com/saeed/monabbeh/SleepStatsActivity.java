@@ -34,7 +34,7 @@ public class SleepStatsActivity extends Activity {
         body.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 28));
         sc.addView(body);
         root.addView(sc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        setContentView(Ui.swipe(this, 4, root));
+        setContentView(Ui.swipe(this, 6, root));
         Ui.insets(this, root);
         paint();
     }

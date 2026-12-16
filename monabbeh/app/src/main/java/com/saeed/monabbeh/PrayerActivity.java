@@ -31,7 +31,6 @@ public class PrayerActivity extends Activity {
         super.onCreate(b);
         Ui.init(this);
         Ui.window(this);
-        if (Ui.blockIfHidden(this, Admin.SEC_PRAYER, Tr.t("الصلاة"))) return;
         store = new Store(this);
         LinearLayout root = Ui.root(this);
         root.addView(Ui.header(this, Tr.t("الصلاة")));
@@ -72,7 +71,7 @@ public class PrayerActivity extends Activity {
         Ui.gap(this, body, 12);
 
         double[] t = PrayerTimes.today(store.lat(), store.lon(), store.method());
-        for (int i = 0; i < t.length; i++) t[i] += Admin.offset(this, i) / 60.0;
+        for (int i = 0; i < t.length; i++) t[i] += Prefs.offset(this, i) / 60.0;
         Calendar now = Calendar.getInstance();
         double nowH = now.get(Calendar.HOUR_OF_DAY) + now.get(Calendar.MINUTE) / 60.0;
         int next = -1;

@@ -15,6 +15,8 @@ public class BootReceiver extends BroadcastReceiver {
         QuranReminder.schedule(c);
         PrayerScheduler.scheduleAll(c);
         AdhkarScheduler.scheduleAll(c);
+        SunanScheduler.scheduleAll(c);
+        SendMe.scheduleAll(c);
         AlarmScheduler.armWatchdog(c);
     }
 }

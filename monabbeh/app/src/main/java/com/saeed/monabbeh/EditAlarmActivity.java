@@ -434,8 +434,8 @@ public class EditAlarmActivity extends Activity {
         sndCard.addView(libRow);
 
         // sounds he added from the admin section, plus the bundled recitation
-        if (!Admin.hidden(this, Admin.SEC_SOUNDS)) {
-            java.util.List<File> mine = Admin.userSounds(this);
+        if (true) {
+            java.util.List<File> mine = Prefs.userSounds(this);
             if (!mine.isEmpty()) {
                 Ui.gap(this, sndCard, 8);
                 sndCard.addView(Ui.text(this, Tr.t("أصواتي"), 14, Ui.TEXT));
@@ -443,12 +443,12 @@ public class EditAlarmActivity extends Activity {
                 LinearLayout myRow = Ui.row(this);
                 int shown = 0;
                 for (final File f : mine) {
-                    Button mb = Ui.ghost(this, Admin.label(this, f));
+                    Button mb = Ui.ghost(this, Prefs.label(this, f));
                     mb.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
                     mb.setOnClickListener(new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
-                            alarm.sound = Admin.fileUri(f);
+                            alarm.sound = Prefs.fileUri(f);
                             if (soundName != null) soundName.setText(soundText());
                         }
                     });
@@ -547,7 +547,7 @@ public class EditAlarmActivity extends Activity {
         Ui.gap(this, body, 12);
 
         /* challenge */
-        boolean showChallenges = !Admin.hidden(this, Admin.SEC_CHALLENGES);
+        boolean showChallenges = true;
         if (!showChallenges) alarm.challenge = 0;
         LinearLayout chCard = Ui.card(this);
         chCard.addView(Ui.section(this, Tr.t("تحدي الإيقاف")));

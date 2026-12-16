@@ -77,7 +77,7 @@ public class SettingsActivity extends Activity {
         body.setPadding(Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 16), Ui.dp(this, 30));
         sc.addView(body);
         root.addView(sc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        setContentView(Ui.swipe(this, 3, root));
+        setContentView(Ui.swipe(this, 5, root));
         Ui.insets(this, root);
         rebuild();
     }
@@ -585,30 +585,6 @@ public class SettingsActivity extends Activity {
                 11, Ui.DIM));
         body.addView(qr);
         Ui.gap(this, body, 12);
-
-        LinearLayout about = Ui.card(this);
-        about.addView(Ui.section(this, Tr.t("عن التطبيق")));
-        Ui.gap(this, about, 6);
-        about.addView(Ui.text(this, Tr.t("منبّه — تطبيق شخصي.\nمنبهات دقيقة، أذان ومواقيت محسوبة على الجهاز، وأذكار بعدّاد يومي."),
-                13, Ui.DIM));
-        Ui.gap(this, about, 8);
-        about.addView(Ui.text(this, Tr.t("أذان التطبيق: تسجيل «Beautiful adhan» — مجال عام (CC0 1.0)، من ويكيميديا كومنز.\n"
-                + "المصدر: commons.wikimedia.org/wiki/File:Beautiful_adhan.ogg\n"
-                + "النغمات القصيرة من صنع التطبيق نفسه."), 12, Ui.DIM));
-        Ui.gap(this, about, 6);
-        about.addView(Ui.text(this, Tr.t("تلاوة سورة الفاتحة: «Chapter 1, Al-Fatiha (Murattal)» بصوت عاقب عزيز — مجال عام (CC0 1.0)، من ويكيميديا كومنز.\n"
-                + "المصدر: commons.wikimedia.org/wiki/File:Chapter_1,_Al-Fatiha_(Murattal)_-_Recitation_of_the_Holy_Qur%27an.mp3"), 12, Ui.DIM));
-        Ui.gap(this, about, 6);
-        about.addView(Ui.text(this, Tr.t("تلاوة سورة الكهف كاملة: «Chapter 18, Al-Kahf (Murattal)» بصوت عاقب عزيز — مجال عام (CC0 1.0)، من ويكيميديا كومنز.\n"
-                + "المصدر: commons.wikimedia.org/wiki/File:Chapter_18,_Al-Kahf_(Murattal)_-_Recitation_of_the_Holy_Qur%27an.mp3"), 12, Ui.DIM));
-        Ui.gap(this, about, 10);
-        String ver = "2.4";
-        try {
-            ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Throwable ignored) {
-        }
-        about.addView(Ui.text(this, Tr.t("الإصدار ") + ver, 13, Ui.DIM));
-        body.addView(about);
     }
 
     private void pickQuranHours() {

@@ -24,7 +24,6 @@ public class AdhkarActivity extends Activity {
         super.onCreate(b);
         Ui.init(this);
         Ui.window(this);
-        if (Ui.blockIfHidden(this, Admin.SEC_ADHKAR, Tr.t("الأذكار"))) return;
         store = new Store(this);
         LinearLayout root = Ui.root(this);
         root.addView(Ui.header(this, Tr.t("الأذكار")));

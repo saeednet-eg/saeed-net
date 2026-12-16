@@ -17,14 +17,12 @@ import android.widget.FrameLayout;
  */
 public class Swipe extends FrameLayout {
     private static final Class<?>[] TARGETS = {
-            MainActivity.class, PrayerActivity.class, AdhkarActivity.class, SettingsActivity.class,
-            ProfileActivity.class, AssistantActivity.class, AdminActivity.class};
+            MainActivity.class, PrayerActivity.class, AdhkarActivity.class, SunanActivity.class,
+            SendMeActivity.class, SettingsActivity.class, ProfileActivity.class,
+            AssistantActivity.class};
 
     /** True while a section swipe is in flight, so the pages skip layout work. */
     public static volatile boolean DRAGGING = false;
-
-    private static final String[] KEYS = {"", Admin.SEC_PRAYER, Admin.SEC_ADHKAR, "",
-            Admin.SEC_PROFILE, "", ""};
 
     private final Activity act;
     private final int index;
@@ -52,14 +50,10 @@ public class Swipe extends FrameLayout {
         else a.overridePendingTransition(R.anim.slide_in_prev, R.anim.slide_out_prev);
     }
 
-    /** The next section in that direction that the admin section did not hide. */
+    /** The next section in that direction, or -1 at either end. */
     private int target(int dir) {
         int to = index + dir;
-        while (to >= 0 && to < TARGETS.length) {
-            if (KEYS[to].length() == 0 || !Admin.hidden(act, KEYS[to])) return to;
-            to += dir;
-        }
-        return -1;
+        return (to >= 0 && to < TARGETS.length) ? to : -1;
     }
 
     private boolean has(int dir) {

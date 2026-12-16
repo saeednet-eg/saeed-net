@@ -104,14 +104,14 @@ public class WidgetGeoTest {
 
     @Test
     public void theSoundsFolderStartsEmptyAndLabelsStick() throws Exception {
-        File dir = Admin.soundsDir(c);
+        File dir = Prefs.soundsDir(c);
         assertNotNull(dir);
-        int before = Admin.userSounds(c).size();
+        int before = Prefs.userSounds(c).size();
         File f = new File(dir, "test-tone.m4a");
         assertTrue(f.createNewFile() || f.exists());
-        assertEquals(before + 1, Admin.userSounds(c).size());
-        Admin.setLabel(c, f, "أذان المسجد");
-        assertEquals("أذان المسجد", Admin.label(c, f));
+        assertEquals(before + 1, Prefs.userSounds(c).size());
+        Prefs.setLabel(c, f, "أذان المسجد");
+        assertEquals("أذان المسجد", Prefs.label(c, f));
         assertTrue(f.delete());
     }
 

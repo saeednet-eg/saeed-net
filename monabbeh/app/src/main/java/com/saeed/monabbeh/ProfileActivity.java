@@ -34,7 +34,6 @@ public class ProfileActivity extends Activity {
         super.onCreate(b);
         Ui.init(this);
         Ui.window(this);
-        if (Ui.blockIfHidden(this, Admin.SEC_PROFILE, Tr.t("حسابي"))) return;
         store = new Store(this);
         LinearLayout root = Ui.root(this);
         root.addView(Ui.header(this, Tr.t("حسابي")));
@@ -43,7 +42,7 @@ public class ProfileActivity extends Activity {
         body.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 30));
         sc.addView(body);
         root.addView(sc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        setContentView(Ui.swipe(this, 4, root));
+        setContentView(Ui.swipe(this, 6, root));
         Ui.insets(this, root);
     }
 
@@ -194,7 +193,7 @@ public class ProfileActivity extends Activity {
         }
         Ui.gap(this, week, 8);
         week.addView(Ui.text(this, Tr.t("المجموع: ") + totalPrayed + Tr.t(" من 35 صلاة، و") + totalAdhkar + Tr.t(" ذكر."), 13, Ui.DIM));
-        if (!Admin.hidden(this, Admin.SEC_STATS)) {
+        if (true) {
             body.addView(week);
             Ui.gap(this, body, 12);
         }
@@ -237,7 +236,7 @@ public class ProfileActivity extends Activity {
         Ui.gap(this, charts, 8);
         charts.addView(new ChartView(this, store.adhkarByDay(7), Ui.ACCENT),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 90)));
-        if (!Admin.hidden(this, Admin.SEC_STATS)) {
+        if (true) {
             body.addView(charts);
             Ui.gap(this, body, 12);
         }
@@ -263,7 +262,7 @@ public class ProfileActivity extends Activity {
         addBadge(ach, Tr.t("10 رنات"), rings >= 10);
         addBadge(ach, Tr.t("50 رنة"), rings >= 50);
         addBadge(ach, Tr.t("10 أذكار في أسبوع"), adhkarWeek >= 10);
-        if (!Admin.hidden(this, Admin.SEC_STATS)) {
+        if (true) {
             body.addView(ach);
             Ui.gap(this, body, 12);
         }
@@ -286,7 +285,7 @@ public class ProfileActivity extends Activity {
             sleep.addView(Ui.text(this, Tr.t("ده حساب بسيط من ميعاد منبهك — التطبيق مابيقيسش نوم ولا مراحل نوم."),
                     12, Ui.DIM));
         }
-        if (!Admin.hidden(this, Admin.SEC_STATS)) {
+        if (true) {
             body.addView(sleep);
             Ui.gap(this, body, 12);
         }
