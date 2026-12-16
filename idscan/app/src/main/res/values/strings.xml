@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">S can</string>
+    <string name="subtitle">صوّر وش وضهر البطاقة، والتطبيق يقصّها ويحطها على صفحة A4. كل حاجة على تليفونك، من غير نت.</string>
+    <string name="front_title">وش البطاقة</string>
+    <string name="back_title">ضهر البطاقة</string>
+    <string name="pick_gallery">من المعرض</string>
+    <string name="take_photo">صوّر</string>
+    <string name="adjust_edges">عدّل الحدود</string>
+    <string name="single_image">صورة واحدة فيها الاتنين</string>
+    <string name="build_page">اعمل صفحة A4</string>
+    <string name="save">حفظ</string>
+    <string name="share">مشاركة</string>
+    <string name="save_gallery">حفظ في الصور</string>
+    <string name="empty_slot">لسه مفيش صورة</string>
+    <string name="detecting">بيدوّر على حدود البطاقة…</string>
+    <string name="detect_failed">مقدرتش ألاقي حدود البطاقة، هنقصّ الصورة كلها. تقدر تعدّل الحدود بإيدك.</string>
+    <string name="need_one">اختار صورة للوش أو للضهر الأول.</string>
+    <string name="building">بيجهّز الصفحة…</string>
+    <string name="saved">اتحفظ: %1$s</string>
+    <string name="share_title">شارك الصفحة</string>
+    <string name="crop_hint">اسحب الأركان الأربعة على حدود البطاقة</string>
+    <string name="crop_ok">تمام</string>
+    <string name="crop_cancel">إلغاء</string>
+    <string name="crop_reset">رجّع تلقائي</string>
+    <string name="preview">الصفحة النهائية</string>
+    <string name="error_open">مش قادر أفتح الصورة.</string>
+</resources>
