@@ -4733,61 +4733,6 @@ def native_apk_download():
                                as_attachment=True, download_name=NATIVE_APK_NAME)
 
 
-SCAN_APK_1022_NAME = "scan-1.0.22.apk"
-
-
-@app.get("/download/" + SCAN_APK_1022_NAME)
-def scan_apk_1022_download():
-    """Card scanner 1.0.22 (arm64). Removes the placeholder personal data from older builds."""
-    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1022_NAME,
-                               mimetype="application/vnd.android.package-archive",
-                               as_attachment=True, download_name=SCAN_APK_1022_NAME)
-
-
-SCAN_APK_1023_NAME = "scan-1.0.23.apk"
-
-
-@app.get("/download/" + SCAN_APK_1023_NAME)
-def scan_apk_1023_download():
-    """Card scanner 1.0.23 (arm64). 1.0.22 stays as the previous build."""
-    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1023_NAME,
-                               mimetype="application/vnd.android.package-archive",
-                               as_attachment=True, download_name=SCAN_APK_1023_NAME)
-
-
-SCAN_APK_1024_NAME = "scan-1.0.24.apk"
-
-
-@app.get("/download/" + SCAN_APK_1024_NAME)
-def scan_apk_1024_download():
-    """Card scanner 1.0.24. 1.0.23 and 1.0.22 keep their links."""
-    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1024_NAME,
-                               mimetype="application/vnd.android.package-archive",
-                               as_attachment=True, download_name=SCAN_APK_1024_NAME)
-
-
-SCAN_APK_1027_NAME = "scan-1.0.27.apk"
-
-
-@app.get("/download/" + SCAN_APK_1027_NAME)
-def scan_apk_1027_download():
-    """Card scanner 1.0.27. 1.0.24, 1.0.23 and 1.0.22 keep their links."""
-    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1027_NAME,
-                               mimetype="application/vnd.android.package-archive",
-                               as_attachment=True, download_name=SCAN_APK_1027_NAME)
-
-
-SCAN_APK_1028_NAME = "scan-1.0.28.apk"
-
-
-@app.get("/download/" + SCAN_APK_1028_NAME)
-def scan_apk_1028_download():
-    """Card scanner 1.0.28. 1.0.27, 1.0.24, 1.0.23 and 1.0.22 keep their links."""
-    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1028_NAME,
-                               mimetype="application/vnd.android.package-archive",
-                               as_attachment=True, download_name=SCAN_APK_1028_NAME)
-
-
 SCAN_APK_1029_NAME = "scan-1.0.29.apk"
 
 
