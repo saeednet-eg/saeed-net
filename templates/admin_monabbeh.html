@@ -32,6 +32,7 @@
   .okcard{border-color:#2d4a1f;background:#0b1207}
   .oktitle{font-weight:900;color:var(--accent);font-size:16px}
   .err{color:var(--danger);font-size:13.5px}
+  .warn{color:#ffcf5c;font-size:13px;background:#1a1405;border:1px solid #3a2c08;border-radius:10px;padding:9px 11px}
   .v{font-weight:900;color:var(--accent);font-size:20px;margin-top:6px}
   .link{display:block;direction:ltr;text-align:left;word-break:break-all;color:#eaeaea;font-size:12.5px;
         background:#111;border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px;text-decoration:none}
@@ -52,7 +53,7 @@
     <img class="logo" src="/logo.svg" alt="{{ app_name }}">
     <div style="flex:1">
       <h1>نشر تحديث منبّه</h1>
-      <p class="sub">اختار الـAPK، اكتب رقم النسخة، واضغط انشر</p>
+      <p class="sub">اختار الـAPK واضغط انشر — بنتأكد إنه منبّه وموقّع بمفتاحه الرسمي، والرقم بيتاخد من الملف</p>
     </div>
     <a class="back" href="/admin">اللوحة</a>
   </header>
@@ -66,13 +67,17 @@
       <button class="btn copy" type="button"
         onclick="var u=document.getElementById('puburl').href;navigator.clipboard.writeText(u).then(function(){document.getElementById('cbtn').textContent='اتنسخ ✓'},function(){document.getElementById('cbtn').textContent='انسخه بإيدك'})"
         id="cbtn">انسخ اللينك</button>
+      {% if version_diff %}<div class="warn" style="margin-top:10px">الرقم اللي كتبته في الخانة كان مختلف عن اللي جوه الملف — استخدمت اللي جوه الـAPK ({{ saved_version }}).</div>{% endif %}
       <div class="meta" style="margin-top:10px">التطبيق بيقرأ آخر نسخة من <code>/api/monabbeh/latest</code> — بيتحدّث لوحده.</div>
     {% endif %}
   </div>
   {% endif %}
   {% if msg == 'deleted' %}<div class="card"><div class="oktitle">اتمسح.</div></div>{% endif %}
-  {% if msg in ['csrf','version','file','big','type','error'] %}<div class="card"><div class="err">
-    {% if msg == 'version' %}رقم النسخة غير صالح — أرقام وحروف إنجليزي ونقط وشرطات بس (مثال: 3.2.5).
+  {% if msg in ['csrf','version','file','big','type','badapk','wrongapp','wrongkey','error'] %}<div class="card"><div class="err">
+    {% if msg == 'wrongapp' %}الملف ده مش تطبيق منبّه — الباكدج اللي جوه الملف مش <code>com.saeed.monabbeh</code>. ارفع نسخة منبّه بس.
+    {% elif msg == 'wrongkey' %}الملف مش موقّع بمفتاح منبّه الرسمي، فمينفعش يتنشر (التحديث مش هيركب على النسخ القديمة). وقّعه بمفتاح منبّه الأول وارفع تاني.
+    {% elif msg == 'badapk' %}الملف مش APK سليم — مش قادر أقرأ المانيفست بتاعه.
+    {% elif msg == 'version' %}رقم النسخة اللي جوه الملف غير صالح.
     {% elif msg == 'file' %}اختار ملف APK الأول.
     {% elif msg == 'big' %}الملف أكبر من 60 ميجا.
     {% elif msg == 'type' %}الملف ده مش APK سليم.
@@ -92,8 +97,8 @@
         <span class="fname" id="fname">لسه مفيش ملف</span>
       </label>
 
-      <label for="ver" style="margin-top:14px">رقم النسخة</label>
-      <input id="ver" type="text" name="version" placeholder="3.2.5" dir="ltr" inputmode="decimal" required>
+      <label for="ver" style="margin-top:14px">رقم النسخة (اختياري — بيتقرا من الملف)</label>
+      <input id="ver" type="text" name="version" placeholder="هيتاخد من الـAPK لو سيبته فاضي" dir="ltr" inputmode="decimal">
 
       <label for="nts" style="margin-top:14px">ملاحظات (اختياري)</label>
       <textarea id="nts" name="notes" placeholder="إيه الجديد في النسخة دي"></textarea>

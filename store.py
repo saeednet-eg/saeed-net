@@ -204,6 +204,10 @@ def init():
         "created_at TEXT NOT NULL, uploaded_by INTEGER)")
     run("CREATE UNIQUE INDEX IF NOT EXISTS monabbeh_releases_version_idx "
         "ON monabbeh_releases (version)")
+    try:
+        run("ALTER TABLE monabbeh_releases ADD COLUMN version_code INTEGER")
+    except Exception:  # noqa: BLE001 - already there
+        pass
     run(f"CREATE TABLE IF NOT EXISTS otp_codes ("
         f"id {idcol}, phone TEXT NOT NULL, code_hash TEXT NOT NULL, "
         f"expires_at TEXT NOT NULL, attempts INTEGER DEFAULT 0, "
@@ -1747,21 +1751,23 @@ def wheel_recent(limit=40):
 # --------------------------------------------------------------------------- #
 # monabbeh APK releases (uploaded from /admin/monabbeh)
 # --------------------------------------------------------------------------- #
-def monabbeh_save_release(version, notes, filename, sha256, data, user_id=None):
+def monabbeh_save_release(version, notes, filename, sha256, data, user_id=None,
+                          version_code=None):
     """Insert or replace the release for one version."""
     stamp = now()
     row = run("SELECT id FROM monabbeh_releases WHERE version = %s LIMIT 1",
               (str(version),), fetch="one")
     if row:
         run("UPDATE monabbeh_releases SET notes = %s, filename = %s, bytes = %s, "
-            "sha256 = %s, data = %s, created_at = %s, uploaded_by = %s WHERE id = %s",
+            "sha256 = %s, data = %s, created_at = %s, uploaded_by = %s, "
+            "version_code = %s WHERE id = %s",
             (str(notes or ""), str(filename), int(len(data)), str(sha256), data,
-             stamp, user_id, int(row["id"])))
+             stamp, user_id, version_code, int(row["id"])))
         return int(row["id"])
     run("INSERT INTO monabbeh_releases (version, notes, filename, bytes, sha256, data, "
-        "created_at, uploaded_by) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+        "created_at, uploaded_by, version_code) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (str(version), str(notes or ""), str(filename), int(len(data)), str(sha256),
-         data, stamp, user_id))
+         data, stamp, user_id, version_code))
     row = run("SELECT id FROM monabbeh_releases WHERE version = %s LIMIT 1",
               (str(version),), fetch="one") or {}
     return int(row.get("id") or 0)
@@ -1780,7 +1786,7 @@ def monabbeh_latest():
 
 def monabbeh_releases(limit=40):
     return run("SELECT id, version, notes, filename, bytes, sha256, created_at, "
-               "uploaded_by FROM monabbeh_releases ORDER BY id DESC LIMIT %s",
+               "uploaded_by, version_code FROM monabbeh_releases ORDER BY id DESC LIMIT %s",
                (int(limit),), fetch="all") or []
 
 

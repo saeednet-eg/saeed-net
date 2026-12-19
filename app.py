@@ -32,6 +32,7 @@ from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 from flask import (Flask, abort, g, jsonify, make_response, redirect,
                    render_template, request, send_file, send_from_directory)
 
+import apkcheck
 import store
 
 APP_NAME = os.environ.get("SITE_NAME", "نزّلها")
@@ -4817,6 +4818,10 @@ def monabbeh_apk_321_download():
 # --------------------------------------------------------------------------- #
 MONABBEH_APK_MAX_BYTES = 60 * 1024 * 1024
 MONABBEH_VERSION_RE = re.compile(r"^[0-9][0-9A-Za-z._-]{0,31}$")
+# the only app and the only signing key this page may publish
+MONABBEH_PACKAGE = "com.saeed.monabbeh"
+MONABBEH_CERT_SHA256 = ("4b62ecfd765960fb0e10aaed882df8a3d53c6ebc6410ee61"
+                        "c3d616ce7fcad911")
 
 
 def monabbeh_release_url(version):
@@ -4841,7 +4846,8 @@ def admin_monabbeh():
     return csrf_page(render_template("admin_monabbeh.html", app_name=APP_NAME, rows=rows,
                                      latest=latest, me=g.user, csrf=t,
                                      msg=request.args.get("msg") or "",
-                                     saved_version=(request.args.get("v") or "").strip()), t)
+                                     saved_version=(request.args.get("v") or "").strip(),
+                                     version_diff=(request.args.get("diff") == "1")), t)
 
 
 @app.post("/admin/monabbeh")
@@ -4849,10 +4855,8 @@ def admin_monabbeh():
 def admin_monabbeh_upload():
     if not csrf_ok():
         return redirect("/admin/monabbeh?msg=csrf")
-    version = (request.form.get("version") or "").strip().lstrip("vV")
+    typed_version = (request.form.get("version") or "").strip().lstrip("vV")
     notes = (request.form.get("notes") or "").strip()[:500]
-    if not MONABBEH_VERSION_RE.match(version):
-        return redirect("/admin/monabbeh?msg=version")
     up = request.files.get("apk")
     if not up or not up.filename:
         return redirect("/admin/monabbeh?msg=file")
@@ -4861,18 +4865,32 @@ def admin_monabbeh_upload():
         return redirect("/admin/monabbeh?msg=file")
     if len(raw) > MONABBEH_APK_MAX_BYTES:
         return redirect("/admin/monabbeh?msg=big")
-    # an APK is a zip; trust the bytes, not the name the browser sent
-    if raw[:2] != b"PK":
-        return redirect("/admin/monabbeh?msg=type")
-    filename = "monabbeh-%s.apk" % version
+    # the file decides: right app, right key, and its own version number
+    try:
+        info = apkcheck.inspect(raw)
+    except apkcheck.ApkError:
+        return redirect("/admin/monabbeh?msg=badapk")
+    except Exception as exc:  # noqa: BLE001 - a weird zip must not 500 the page
+        app.logger.warning("apk inspect failed: %s", type(exc).__name__)
+        return redirect("/admin/monabbeh?msg=badapk")
+    if (info.get("package") or "") != MONABBEH_PACKAGE:
+        return redirect("/admin/monabbeh?msg=wrongapp")
+    if (info.get("signer_sha256") or "") != MONABBEH_CERT_SHA256:
+        return redirect("/admin/monabbeh?msg=wrongkey")
+    apk_version = str(info.get("version_name") or info.get("version_code") or "").strip()
+    if not MONABBEH_VERSION_RE.match(apk_version):
+        return redirect("/admin/monabbeh?msg=version")
+    filename = "monabbeh-%s.apk" % apk_version
     digest = hashlib.sha256(raw).hexdigest()
     try:
-        store.monabbeh_save_release(version, notes, filename, digest, raw,
-                                    (g.user or {}).get("id"))
+        store.monabbeh_save_release(apk_version, notes, filename, digest, raw,
+                                    (g.user or {}).get("id"),
+                                    version_code=info.get("version_code"))
     except Exception as exc:  # noqa: BLE001
         app.logger.warning("monabbeh save failed: %s", exc)
         return redirect("/admin/monabbeh?msg=error")
-    return redirect("/admin/monabbeh?msg=saved&v=" + quote(version, safe=""))
+    extra = "&diff=1" if (typed_version and typed_version != apk_version) else ""
+    return redirect("/admin/monabbeh?msg=saved&v=" + quote(apk_version, safe="") + extra)
 
 
 @app.post("/admin/monabbeh/delete")
