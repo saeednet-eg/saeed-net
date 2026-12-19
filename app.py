@@ -4785,6 +4785,17 @@ def scan_apk_1017_alias():
                                as_attachment=True, download_name=SCAN_APK_1032_NAME)
 
 
+MONABBEH_APK_322_NAME = "monabbeh-3.2.2.apk"
+
+
+@app.get("/download/" + MONABBEH_APK_322_NAME)
+def monabbeh_apk_322_download():
+    """The 3.2.2 build. 3.2.1 and 3.1.0 keep their own links."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), MONABBEH_APK_322_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=MONABBEH_APK_322_NAME)
+
+
 MONABBEH_APK_321_NAME = "monabbeh-3.2.1.apk"
 
 
