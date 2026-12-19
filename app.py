@@ -8,6 +8,7 @@ Paste a link, pick a quality, get the file. Built on yt-dlp + ffmpeg.
 
 import base64
 import datetime
+import io
 import hashlib
 import hmac
 import ipaddress
@@ -28,8 +29,8 @@ from pathlib import Path
 
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
-from flask import (Flask, g, jsonify, make_response, redirect, render_template,
-                   request, send_file, send_from_directory)
+from flask import (Flask, abort, g, jsonify, make_response, redirect,
+                   render_template, request, send_file, send_from_directory)
 
 import store
 
@@ -4288,7 +4289,7 @@ def api_file(job_id):
 # token), so no door here is weaker than a form: every POST needs both halves
 # of the pair, and a password is only accepted on /api/login after that check.
 # --------------------------------------------------------------------------- #
-API_OPEN_PATHS = ("/api/csrf", "/api/login", "/api/logout")
+API_OPEN_PATHS = ("/api/csrf", "/api/login", "/api/logout", "/api/monabbeh/latest")
 
 
 def api_body():
@@ -4805,6 +4806,136 @@ def monabbeh_apk_321_download():
     return send_from_directory(str(Path(app.static_folder) / "app"), MONABBEH_APK_321_NAME,
                                mimetype="application/vnd.android.package-archive",
                                as_attachment=True, download_name=MONABBEH_APK_321_NAME)
+
+
+# --------------------------------------------------------------------------- #
+# monabbeh releases uploaded from the admin page
+#
+# The APK bytes live in the database (table monabbeh_releases), not on disk:
+# the container filesystem is wiped on every deploy, so a file dropped into
+# static/app at runtime would disappear. The admin page is the only writer.
+# --------------------------------------------------------------------------- #
+MONABBEH_APK_MAX_BYTES = 60 * 1024 * 1024
+MONABBEH_VERSION_RE = re.compile(r"^[0-9][0-9A-Za-z._-]{0,31}$")
+
+
+def monabbeh_release_url(version):
+    base = (request.url_root or "").rstrip("/")
+    return "%s/download/monabbeh-%s.apk" % (base, version)
+
+
+@app.get("/admin/monabbeh")
+@admin_required
+def admin_monabbeh():
+    rows = []
+    try:
+        rows = store.monabbeh_releases(40)
+    except Exception as exc:  # noqa: BLE001 - the page must still render
+        app.logger.warning("monabbeh list failed: %s", exc)
+    for r in rows:
+        r["when"] = str(r.get("created_at") or "")[:16].replace("T", " ")
+        r["mb"] = "%.1f" % (int(r.get("bytes") or 0) / 1048576.0)
+        r["url"] = "/download/monabbeh-%s.apk" % r.get("version")
+    latest = rows[0] if rows else None
+    t = csrf_token()
+    return csrf_page(render_template("admin_monabbeh.html", app_name=APP_NAME, rows=rows,
+                                     latest=latest, me=g.user, csrf=t,
+                                     msg=request.args.get("msg") or ""), t)
+
+
+@app.post("/admin/monabbeh")
+@admin_required
+def admin_monabbeh_upload():
+    if not csrf_ok():
+        return redirect("/admin/monabbeh?msg=csrf")
+    version = (request.form.get("version") or "").strip().lstrip("vV")
+    notes = (request.form.get("notes") or "").strip()[:500]
+    if not MONABBEH_VERSION_RE.match(version):
+        return redirect("/admin/monabbeh?msg=version")
+    up = request.files.get("apk")
+    if not up or not up.filename:
+        return redirect("/admin/monabbeh?msg=file")
+    raw = up.read(MONABBEH_APK_MAX_BYTES + 1)
+    if not raw:
+        return redirect("/admin/monabbeh?msg=file")
+    if len(raw) > MONABBEH_APK_MAX_BYTES:
+        return redirect("/admin/monabbeh?msg=big")
+    # an APK is a zip; trust the bytes, not the name the browser sent
+    if raw[:2] != b"PK":
+        return redirect("/admin/monabbeh?msg=type")
+    filename = "monabbeh-%s.apk" % version
+    digest = hashlib.sha256(raw).hexdigest()
+    try:
+        store.monabbeh_save_release(version, notes, filename, digest, raw,
+                                    (g.user or {}).get("id"))
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("monabbeh save failed: %s", exc)
+        return redirect("/admin/monabbeh?msg=error")
+    return redirect("/admin/monabbeh?msg=saved")
+
+
+@app.post("/admin/monabbeh/delete")
+@admin_required
+def admin_monabbeh_delete():
+    if not csrf_ok():
+        return redirect("/admin/monabbeh?msg=csrf")
+    version = (request.form.get("version") or "").strip()
+    if version and MONABBEH_VERSION_RE.match(version):
+        try:
+            store.monabbeh_delete_release(version)
+        except Exception as exc:  # noqa: BLE001
+            app.logger.warning("monabbeh delete failed: %s", exc)
+            return redirect("/admin/monabbeh?msg=error")
+    return redirect("/admin/monabbeh?msg=deleted")
+
+
+@app.get("/download/monabbeh-<version>.apk")
+def monabbeh_version_download(version):
+    """Serve an uploaded release, else fall back to a build shipped in static/app."""
+    if MONABBEH_VERSION_RE.match(version or ""):
+        row = None
+        try:
+            row = store.monabbeh_release(version)
+        except Exception as exc:  # noqa: BLE001 - fall through to static
+            app.logger.warning("monabbeh release read failed: %s", exc)
+        if row and row.get("data") is not None:
+            blob = row["data"]
+            if isinstance(blob, memoryview):
+                blob = bytes(blob)
+            elif not isinstance(blob, (bytes, bytearray)):
+                blob = bytes(blob)
+            resp = send_file(io.BytesIO(blob),
+                             mimetype="application/vnd.android.package-archive",
+                             as_attachment=True,
+                             download_name=row.get("filename") or ("monabbeh-%s.apk" % version))
+            resp.headers["Cache-Control"] = "public, max-age=300"
+            return resp
+    name = "monabbeh-%s.apk" % version
+    folder = Path(app.static_folder) / "app"
+    if MONABBEH_VERSION_RE.match(version or "") and (folder / name).is_file():
+        return send_from_directory(str(folder), name,
+                                   mimetype="application/vnd.android.package-archive",
+                                   as_attachment=True, download_name=name)
+    abort(404)
+
+
+@app.get("/api/monabbeh/latest")
+def monabbeh_latest_api():
+    row = None
+    try:
+        row = store.monabbeh_latest()
+    except Exception as exc:  # noqa: BLE001
+        app.logger.warning("monabbeh latest failed: %s", exc)
+    if not row:
+        resp = jsonify({"version": "", "url": "", "notes": ""})
+        resp.status_code = 404
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+    payload = jsonify({"version": row.get("version") or "",
+                       "url": monabbeh_release_url(row.get("version") or ""),
+                       "notes": row.get("notes") or ""})
+    payload.headers["Cache-Control"] = "no-store"
+    return payload
 
 
 KORA_APK_100_NAME = "kora-1.0.0.apk"

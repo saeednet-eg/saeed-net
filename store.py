@@ -198,6 +198,12 @@ def init():
         "ON follows (follower_id, following_id)")
     run(f"CREATE TABLE IF NOT EXISTS reset_ips ("
         f"id {idcol}, ip TEXT, created_at TEXT NOT NULL)")
+    run(f"CREATE TABLE IF NOT EXISTS monabbeh_releases ("
+        f"id {idcol}, version TEXT NOT NULL, notes TEXT, filename TEXT NOT NULL, "
+        "bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, data BYTEA, "
+        "created_at TEXT NOT NULL, uploaded_by INTEGER)")
+    run("CREATE UNIQUE INDEX IF NOT EXISTS monabbeh_releases_version_idx "
+        "ON monabbeh_releases (version)")
     run(f"CREATE TABLE IF NOT EXISTS otp_codes ("
         f"id {idcol}, phone TEXT NOT NULL, code_hash TEXT NOT NULL, "
         f"expires_at TEXT NOT NULL, attempts INTEGER DEFAULT 0, "
@@ -1736,3 +1742,47 @@ def wheel_recent(limit=40):
     return run("SELECT w.id, w.prize_label, w.points, w.created_at, u.username "
                "FROM wheel_spins w LEFT JOIN users u ON u.id = w.user_id "
                "ORDER BY w.id DESC LIMIT %s", (int(limit),), fetch="all") or []
+
+
+# --------------------------------------------------------------------------- #
+# monabbeh APK releases (uploaded from /admin/monabbeh)
+# --------------------------------------------------------------------------- #
+def monabbeh_save_release(version, notes, filename, sha256, data, user_id=None):
+    """Insert or replace the release for one version."""
+    stamp = now()
+    row = run("SELECT id FROM monabbeh_releases WHERE version = %s LIMIT 1",
+              (str(version),), fetch="one")
+    if row:
+        run("UPDATE monabbeh_releases SET notes = %s, filename = %s, bytes = %s, "
+            "sha256 = %s, data = %s, created_at = %s, uploaded_by = %s WHERE id = %s",
+            (str(notes or ""), str(filename), int(len(data)), str(sha256), data,
+             stamp, user_id, int(row["id"])))
+        return int(row["id"])
+    run("INSERT INTO monabbeh_releases (version, notes, filename, bytes, sha256, data, "
+        "created_at, uploaded_by) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+        (str(version), str(notes or ""), str(filename), int(len(data)), str(sha256),
+         data, stamp, user_id))
+    row = run("SELECT id FROM monabbeh_releases WHERE version = %s LIMIT 1",
+              (str(version),), fetch="one") or {}
+    return int(row.get("id") or 0)
+
+
+def monabbeh_release(version):
+    return run("SELECT id, version, notes, filename, bytes, sha256, data, created_at "
+               "FROM monabbeh_releases WHERE version = %s LIMIT 1",
+               (str(version),), fetch="one")
+
+
+def monabbeh_latest():
+    return run("SELECT id, version, notes, filename, bytes, sha256, created_at "
+               "FROM monabbeh_releases ORDER BY id DESC LIMIT 1", fetch="one")
+
+
+def monabbeh_releases(limit=40):
+    return run("SELECT id, version, notes, filename, bytes, sha256, created_at, "
+               "uploaded_by FROM monabbeh_releases ORDER BY id DESC LIMIT %s",
+               (int(limit),), fetch="all") or []
+
+
+def monabbeh_delete_release(version):
+    run("DELETE FROM monabbeh_releases WHERE version = %s", (str(version),))

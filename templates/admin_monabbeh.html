@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>{{ app_name }} — نشر تحديث منبّه</title>
+<style>
+  :root{--bg:#000;--card:#0a0a0a;--card2:#111;--line:#171717;--txt:#fff;--muted:#8b8b8b;--accent:#c9f24d;--danger:#ff6b6b;--radius:10px}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--txt);min-height:100vh;font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+       font-size:16px;line-height:1.6;padding:16px 12px 40px;display:flex;flex-direction:column;align-items:center}
+  .wrap{width:100%;max-width:720px}
+  header{display:flex;align-items:center;gap:10px;margin:4px 0 14px}
+  .logo{width:38px;height:38px;border-radius:10px;flex:0 0 auto;display:block}
+  h1{font-size:19px;margin:0;font-weight:800}
+  .sub{color:var(--muted);font-size:12.5px;margin:0}
+  .back{color:var(--muted);text-decoration:none;font-size:12.5px;border:1px solid var(--line);border-radius:999px;padding:6px 12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:15px;margin-bottom:13px}
+  label{display:block;font-size:12.5px;color:var(--muted);margin:12px 0 6px}
+  input,textarea{width:100%;padding:11px;border-radius:11px;border:1px solid var(--line);background:#0f0f0f;color:var(--txt);font-size:15px;font-family:inherit}
+  input[type=file]{padding:9px;background:var(--card2)}
+  textarea{min-height:70px;resize:vertical}
+  .btn{display:flex;align-items:center;justify-content:center;width:100%;margin-top:14px;padding:13px;
+       border:none;border-radius:13px;background:var(--accent);color:#0a0a0a;font-size:15px;font-weight:800;font-family:inherit;cursor:pointer}
+  .ok{color:#9fe6a0;font-size:13px;margin-top:10px}
+  .err{color:var(--danger);font-size:13px;margin-top:10px}
+  .row{padding:11px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+  .row:last-child{border-bottom:none}
+  .v{font-weight:800;color:var(--accent);font-size:15px}
+  .meta{color:var(--muted);font-size:12px;margin-top:3px}
+  code{background:#111;border:1px solid var(--line);border-radius:8px;padding:2px 6px;direction:ltr;display:inline-block;font-size:11.5px}
+  .notes{color:#ddd;font-size:13px;margin-top:5px;white-space:pre-wrap}
+  .del{background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:999px;
+       padding:5px 11px;font-size:12px;font-family:inherit;cursor:pointer;margin-top:6px}
+  .api{font-size:12px;color:var(--muted);direction:ltr;text-align:left;word-break:break-all}
+  a.lnk{color:var(--accent);text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="/logo.svg" alt="{{ app_name }}">
+    <div style="flex:1">
+      <h1>نشر تحديث منبّه</h1>
+      <p class="sub">ارفع الـAPK واكتب رقم النسخة، والملف بيتحفظ ويبقى متاح على /download/monabbeh-&lt;version&gt;.apk</p>
+    </div>
+    <a class="back" href="/admin">اللوحة</a>
+  </header>
+
+  {% if msg == 'saved' %}<div class="card"><div class="ok">اتنشر واتحفظ. الملف متاح والـendpoint اتحدّث.</div></div>{% endif %}
+  {% if msg == 'deleted' %}<div class="card"><div class="ok">اتمسح.</div></div>{% endif %}
+  {% if msg in ['csrf','version','file','big','type','error'] %}<div class="card"><div class="err">
+    {% if msg == 'version' %}رقم النسخة غير صالح — أرقام وحروف إنجليزي ونقط وشرطات بس (مثال: 3.2.3).
+    {% elif msg == 'file' %}اختار ملف APK.
+    {% elif msg == 'big' %}الملف أكبر من 60 ميجا.
+    {% elif msg == 'type' %}الملف ده مش APK (مش zip صالح).
+    {% elif msg == 'csrf' %}الصفحة قديمة — حدّثها وجرّب تاني.
+    {% else %}حصل خطأ أثناء الحفظ، جرّب تاني.{% endif %}
+  </div></div>{% endif %}
+
+  <div class="card">
+    <div style="font-weight:800;margin-bottom:4px">نشر نسخة جديدة</div>
+    <form method="post" action="/admin/monabbeh" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>ملف الـAPK</label>
+      <input type="file" name="apk" accept=".apk,application/vnd.android.package-archive" required>
+      <label>رقم النسخة</label>
+      <input type="text" name="version" placeholder="3.2.3" dir="ltr" required>
+      <label>ملاحظات (اختياري) — بتظهر في /api/monabbeh/latest</label>
+      <textarea name="notes" placeholder="إيه الجديد في النسخة دي"></textarea>
+      <button class="btn" type="submit">انشر</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:800;margin-bottom:6px">آخر نسخة منشورة</div>
+    {% if latest %}
+      <div class="v">{{ latest.version }}</div>
+      <div class="meta"><a class="lnk" href="{{ latest.url }}">{{ latest.url }}</a></div>
+      <div class="api" style="margin-top:6px">GET /api/monabbeh/latest</div>
+    {% else %}
+      <div class="meta">لسه مفيش نسخة اتنشرت من الصفحة دي.</div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div style="font-weight:800;margin-bottom:6px">النسخ المنشورة ({{ rows|length }})</div>
+    {% for r in rows %}
+      <div class="row">
+        <div class="v">{{ r.version }}{% if loop.first %} · الأحدث{% endif %}</div>
+        <div class="meta">{{ r.when }} · {{ r.mb }} ميجا · <a class="lnk" href="{{ r.url }}">تنزيل</a></div>
+        <div class="meta"><code>{{ r.sha256 }}</code></div>
+        {% if r.notes %}<div class="notes">{{ r.notes }}</div>{% endif %}
+        <form method="post" action="/admin/monabbeh/delete" onsubmit="return confirm('متأكد من مسح {{ r.version }}؟')">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="version" value="{{ r.version }}">
+          <button class="del" type="submit">امسح</button>
+        </form>
+      </div>
+    {% else %}
+      <div class="meta">مفيش نسخ.</div>
+    {% endfor %}
+  </div>
+</div>
+</body>
+</html>
