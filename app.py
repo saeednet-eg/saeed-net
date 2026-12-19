@@ -4785,6 +4785,17 @@ def scan_apk_1017_alias():
                                as_attachment=True, download_name=SCAN_APK_1032_NAME)
 
 
+KORA_APK_100_NAME = "kora-1.0.0.apk"
+
+
+@app.get("/download/" + KORA_APK_100_NAME)
+def kora_apk_100_download():
+    """Kora 1.0.0."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), KORA_APK_100_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=KORA_APK_100_NAME)
+
+
 NZILHA_APK_131_NAME = "nzilha-1.3.1.apk"
 
 
