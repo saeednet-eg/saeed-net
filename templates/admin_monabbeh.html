@@ -6,35 +6,43 @@
 <meta name="theme-color" content="#000000">
 <title>{{ app_name }} — نشر تحديث منبّه</title>
 <style>
-  :root{--bg:#000;--card:#0a0a0a;--card2:#111;--line:#171717;--txt:#fff;--muted:#8b8b8b;--accent:#c9f24d;--danger:#ff6b6b;--radius:10px}
+  :root{--bg:#000;--card:#0a0a0a;--card2:#111;--line:#171717;--txt:#fff;--muted:#8b8b8b;--accent:#c9f24d;--danger:#ff6b6b;--radius:12px}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;padding:0}
   body{background:var(--bg);color:var(--txt);min-height:100vh;font-family:-apple-system,BlinkMacSystemFont,"SF Arabic","Segoe UI",Tahoma,Arial,sans-serif;
-       font-size:16px;line-height:1.6;padding:16px 12px 40px;display:flex;flex-direction:column;align-items:center}
+       font-size:16px;line-height:1.6;padding:14px 12px 36px;display:flex;flex-direction:column;align-items:center}
   .wrap{width:100%;max-width:720px}
-  header{display:flex;align-items:center;gap:10px;margin:4px 0 14px}
+  header{display:flex;align-items:center;gap:10px;margin:2px 0 14px}
   .logo{width:38px;height:38px;border-radius:10px;flex:0 0 auto;display:block}
-  h1{font-size:19px;margin:0;font-weight:800}
-  .sub{color:var(--muted);font-size:12.5px;margin:0}
-  .back{color:var(--muted);text-decoration:none;font-size:12.5px;border:1px solid var(--line);border-radius:999px;padding:6px 12px}
+  h1{font-size:18px;margin:0;font-weight:800}
+  .sub{color:var(--muted);font-size:12px;margin:0}
+  .back{color:var(--muted);text-decoration:none;font-size:12.5px;border:1px solid var(--line);border-radius:999px;padding:6px 12px;white-space:nowrap}
   .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:15px;margin-bottom:13px}
-  label{display:block;font-size:12.5px;color:var(--muted);margin:12px 0 6px}
-  input,textarea{width:100%;padding:11px;border-radius:11px;border:1px solid var(--line);background:#0f0f0f;color:var(--txt);font-size:15px;font-family:inherit}
-  input[type=file]{padding:9px;background:var(--card2)}
-  textarea{min-height:70px;resize:vertical}
-  .btn{display:flex;align-items:center;justify-content:center;width:100%;margin-top:14px;padding:13px;
-       border:none;border-radius:13px;background:var(--accent);color:#0a0a0a;font-size:15px;font-weight:800;font-family:inherit;cursor:pointer}
-  .ok{color:#9fe6a0;font-size:13px;margin-top:10px}
-  .err{color:var(--danger);font-size:13px;margin-top:10px}
+  label{display:block;font-size:12.5px;color:var(--muted);margin:0 0 6px}
+  input[type=text],textarea{width:100%;padding:13px;border-radius:12px;border:1px solid var(--line);background:#0f0f0f;color:var(--txt);font-size:16px;font-family:inherit}
+  textarea{min-height:64px;resize:vertical}
+  .drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+        border:1.5px dashed #2a2a2a;border-radius:12px;background:var(--card2);padding:22px 12px;cursor:pointer;text-align:center}
+  .drop input{position:absolute;opacity:0;width:1px;height:1px;overflow:hidden}
+  .dropbig{font-size:15px;font-weight:800;color:var(--accent)}
+  .fname{font-size:12px;color:var(--muted);direction:ltr;word-break:break-all;max-width:100%}
+  .btn{display:flex;align-items:center;justify-content:center;width:100%;margin-top:14px;padding:15px;
+       border:none;border-radius:14px;background:var(--accent);color:#0a0a0a;font-size:16px;font-weight:900;font-family:inherit;cursor:pointer}
+  .btn:active{transform:scale(.99)}
+  .okcard{border-color:#2d4a1f;background:#0b1207}
+  .oktitle{font-weight:900;color:var(--accent);font-size:16px}
+  .err{color:var(--danger);font-size:13.5px}
+  .v{font-weight:900;color:var(--accent);font-size:20px;margin-top:6px}
+  .link{display:block;direction:ltr;text-align:left;word-break:break-all;color:#eaeaea;font-size:12.5px;
+        background:#111;border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px;text-decoration:none}
+  .copy{background:#1d1d1d;color:#fff;border:1px solid var(--line);font-size:14px;font-weight:800;padding:12px}
   .row{padding:11px 0;border-bottom:1px solid var(--line);font-size:13.5px}
   .row:last-child{border-bottom:none}
-  .v{font-weight:800;color:var(--accent);font-size:15px}
   .meta{color:var(--muted);font-size:12px;margin-top:3px}
-  code{background:#111;border:1px solid var(--line);border-radius:8px;padding:2px 6px;direction:ltr;display:inline-block;font-size:11.5px}
+  code{background:#111;border:1px solid var(--line);border-radius:8px;padding:2px 6px;direction:ltr;display:inline-block;font-size:11.5px;word-break:break-all}
   .notes{color:#ddd;font-size:13px;margin-top:5px;white-space:pre-wrap}
   .del{background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:999px;
-       padding:5px 11px;font-size:12px;font-family:inherit;cursor:pointer;margin-top:6px}
-  .api{font-size:12px;color:var(--muted);direction:ltr;text-align:left;word-break:break-all}
+       padding:6px 12px;font-size:12px;font-family:inherit;cursor:pointer;margin-top:8px}
   a.lnk{color:var(--accent);text-decoration:none}
 </style>
 </head>
@@ -44,33 +52,53 @@
     <img class="logo" src="/logo.svg" alt="{{ app_name }}">
     <div style="flex:1">
       <h1>نشر تحديث منبّه</h1>
-      <p class="sub">ارفع الـAPK واكتب رقم النسخة، والملف بيتحفظ ويبقى متاح على /download/monabbeh-&lt;version&gt;.apk</p>
+      <p class="sub">اختار الـAPK، اكتب رقم النسخة، واضغط انشر</p>
     </div>
     <a class="back" href="/admin">اللوحة</a>
   </header>
 
-  {% if msg == 'saved' %}<div class="card"><div class="ok">اتنشر واتحفظ. الملف متاح والـendpoint اتحدّث.</div></div>{% endif %}
-  {% if msg == 'deleted' %}<div class="card"><div class="ok">اتمسح.</div></div>{% endif %}
+  {% if msg == 'saved' %}
+  <div class="card okcard">
+    <div class="oktitle">اتنشر ✅</div>
+    {% if saved_version %}
+      <div class="v">{{ saved_version }}</div>
+      <a class="link" id="puburl" href="/download/monabbeh-{{ saved_version }}.apk">https://saeed-net.onrender.com/download/monabbeh-{{ saved_version }}.apk</a>
+      <button class="btn copy" type="button"
+        onclick="var u=document.getElementById('puburl').href;navigator.clipboard.writeText(u).then(function(){document.getElementById('cbtn').textContent='اتنسخ ✓'},function(){document.getElementById('cbtn').textContent='انسخه بإيدك'})"
+        id="cbtn">انسخ اللينك</button>
+      <div class="meta" style="margin-top:10px">التطبيق بيقرأ آخر نسخة من <code>/api/monabbeh/latest</code> — بيتحدّث لوحده.</div>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if msg == 'deleted' %}<div class="card"><div class="oktitle">اتمسح.</div></div>{% endif %}
   {% if msg in ['csrf','version','file','big','type','error'] %}<div class="card"><div class="err">
-    {% if msg == 'version' %}رقم النسخة غير صالح — أرقام وحروف إنجليزي ونقط وشرطات بس (مثال: 3.2.3).
-    {% elif msg == 'file' %}اختار ملف APK.
+    {% if msg == 'version' %}رقم النسخة غير صالح — أرقام وحروف إنجليزي ونقط وشرطات بس (مثال: 3.2.5).
+    {% elif msg == 'file' %}اختار ملف APK الأول.
     {% elif msg == 'big' %}الملف أكبر من 60 ميجا.
-    {% elif msg == 'type' %}الملف ده مش APK (مش zip صالح).
-    {% elif msg == 'csrf' %}الصفحة قديمة — حدّثها وجرّب تاني.
+    {% elif msg == 'type' %}الملف ده مش APK سليم.
+    {% elif msg == 'csrf' %}الصفحة قديمة — اعمل تحديث للصفحة وجرّب تاني.
     {% else %}حصل خطأ أثناء الحفظ، جرّب تاني.{% endif %}
   </div></div>{% endif %}
 
   <div class="card">
-    <div style="font-weight:800;margin-bottom:4px">نشر نسخة جديدة</div>
     <form method="post" action="/admin/monabbeh" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label>ملف الـAPK</label>
-      <input type="file" name="apk" accept=".apk,application/vnd.android.package-archive" required>
-      <label>رقم النسخة</label>
-      <input type="text" name="version" placeholder="3.2.3" dir="ltr" required>
-      <label>ملاحظات (اختياري) — بتظهر في /api/monabbeh/latest</label>
-      <textarea name="notes" placeholder="إيه الجديد في النسخة دي"></textarea>
-      <button class="btn" type="submit">انشر</button>
+      <label for="apkfile">ملف الـAPK</label>
+      <label class="drop" for="apkfile">
+        <input id="apkfile" type="file" name="apk" required
+               accept=".apk,application/vnd.android.package-archive,application/octet-stream,application/zip"
+               onchange="document.getElementById('fname').textContent=(this.files&&this.files[0])?this.files[0].name:'لسه مفيش ملف'">
+        <span class="dropbig">اضغط هنا واختار ملف الـAPK</span>
+        <span class="fname" id="fname">لسه مفيش ملف</span>
+      </label>
+
+      <label for="ver" style="margin-top:14px">رقم النسخة</label>
+      <input id="ver" type="text" name="version" placeholder="3.2.5" dir="ltr" inputmode="decimal" required>
+
+      <label for="nts" style="margin-top:14px">ملاحظات (اختياري)</label>
+      <textarea id="nts" name="notes" placeholder="إيه الجديد في النسخة دي"></textarea>
+
+      <button class="btn" type="submit">ارفع الـAPK وانشر</button>
     </form>
   </div>
 
@@ -78,8 +106,7 @@
     <div style="font-weight:800;margin-bottom:6px">آخر نسخة منشورة</div>
     {% if latest %}
       <div class="v">{{ latest.version }}</div>
-      <div class="meta"><a class="lnk" href="{{ latest.url }}">{{ latest.url }}</a></div>
-      <div class="api" style="margin-top:6px">GET /api/monabbeh/latest</div>
+      <a class="link" href="{{ latest.url }}">{{ latest.url }}</a>
     {% else %}
       <div class="meta">لسه مفيش نسخة اتنشرت من الصفحة دي.</div>
     {% endif %}

@@ -4840,7 +4840,8 @@ def admin_monabbeh():
     t = csrf_token()
     return csrf_page(render_template("admin_monabbeh.html", app_name=APP_NAME, rows=rows,
                                      latest=latest, me=g.user, csrf=t,
-                                     msg=request.args.get("msg") or ""), t)
+                                     msg=request.args.get("msg") or "",
+                                     saved_version=(request.args.get("v") or "").strip()), t)
 
 
 @app.post("/admin/monabbeh")
@@ -4871,7 +4872,7 @@ def admin_monabbeh_upload():
     except Exception as exc:  # noqa: BLE001
         app.logger.warning("monabbeh save failed: %s", exc)
         return redirect("/admin/monabbeh?msg=error")
-    return redirect("/admin/monabbeh?msg=saved")
+    return redirect("/admin/monabbeh?msg=saved&v=" + quote(version, safe=""))
 
 
 @app.post("/admin/monabbeh/delete")
