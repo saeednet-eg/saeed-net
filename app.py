@@ -4785,6 +4785,17 @@ def scan_apk_1017_alias():
                                as_attachment=True, download_name=SCAN_APK_1032_NAME)
 
 
+MONABBEH_APK_321_NAME = "monabbeh-3.2.1.apk"
+
+
+@app.get("/download/" + MONABBEH_APK_321_NAME)
+def monabbeh_apk_321_download():
+    """The 3.2.1 build. 3.1.0 keeps its own link."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), MONABBEH_APK_321_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=MONABBEH_APK_321_NAME)
+
+
 KORA_APK_100_NAME = "kora-1.0.0.apk"
 
 
