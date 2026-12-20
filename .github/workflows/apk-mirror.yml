@@ -55,3 +55,5 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+# re-run after enabling GitHub Pages (source: GitHub Actions)
