@@ -21,6 +21,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -4820,8 +4821,48 @@ MONABBEH_APK_MAX_BYTES = 60 * 1024 * 1024
 MONABBEH_VERSION_RE = re.compile(r"^[0-9][0-9A-Za-z._-]{0,31}$")
 # the only app and the only signing key this page may publish
 MONABBEH_PACKAGE = "com.saeed.monabbeh"
+APKSIGNER_BIN = os.environ.get("APKSIGNER_BIN") or "/opt/android/apksigner"
 MONABBEH_CERT_SHA256 = ("4b62ecfd765960fb0e10aaed882df8a3d53c6ebc6410ee61"
                         "c3d616ce7fcad911")
+
+
+def apksigner_available():
+    return bool(os.path.isfile(APKSIGNER_BIN) and os.access(APKSIGNER_BIN, os.X_OK))
+
+
+def apksigner_verify(raw):
+    """Run the official Android verifier on one APK.
+
+    Returns (status, signer_sha256, detail) where status is
+    'ok' (signature valid), 'bad' (rejected) or 'unavailable' (no java/apksigner).
+    """
+    if not apksigner_available():
+        return "unavailable", None, "apksigner not installed"
+    tmp = None
+    try:
+        fd, tmp = tempfile.mkstemp(suffix=".apk")
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(raw)
+        proc = subprocess.run([APKSIGNER_BIN, "verify", "--print-certs", tmp],
+                              capture_output=True, timeout=120)
+        out = (proc.stdout or b"").decode("utf-8", "replace")
+        err = (proc.stderr or b"").decode("utf-8", "replace")
+        if proc.returncode != 0:
+            return "bad", None, (err or out).strip()[:300]
+        found = re.search(r"certificate SHA-256 digest:\s*([0-9a-fA-F]{64})", out)
+        if not found:
+            return "bad", None, "no signer digest in apksigner output"
+        return "ok", found.group(1).lower(), ""
+    except subprocess.TimeoutExpired:
+        return "bad", None, "apksigner timed out"
+    except Exception as exc:  # noqa: BLE001 - a missing JRE shows up here
+        return "unavailable", None, type(exc).__name__
+    finally:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
 
 
 def monabbeh_release_url(version):
@@ -4847,7 +4888,8 @@ def admin_monabbeh():
                                      latest=latest, me=g.user, csrf=t,
                                      msg=request.args.get("msg") or "",
                                      saved_version=(request.args.get("v") or "").strip(),
-                                     version_diff=(request.args.get("diff") == "1")), t)
+                                     version_diff=(request.args.get("diff") == "1"),
+                                     verifier=("apksigner" if apksigner_available() else "internal")), t)
 
 
 @app.post("/admin/monabbeh")
@@ -4875,16 +4917,22 @@ def admin_monabbeh_upload():
         return redirect("/admin/monabbeh?msg=badapk")
     if (info.get("package") or "") != MONABBEH_PACKAGE:
         return redirect("/admin/monabbeh?msg=wrongapp")
-    # the signature itself, not just the certificate it claims
-    try:
-        sig_ok, sig_reason, signer = apkcheck.verify_signature(raw)
-    except Exception as exc:  # noqa: BLE001 - a weird file must not 500 the page
-        app.logger.warning("apk verify failed: %s", type(exc).__name__)
-        sig_ok, sig_reason, signer = False, "badblock", None
-    if not sig_ok:
-        if sig_reason in ("badsig", "baddigest", "badblock", "badcert"):
-            return redirect("/admin/monabbeh?msg=tampered")
-        return redirect("/admin/monabbeh?msg=nosig")
+    # the signature itself: apksigner is the judge, the built-in verifier backs it up
+    status, signer, detail = apksigner_verify(raw)
+    if status == "bad":
+        app.logger.warning("apksigner rejected an upload: %s", detail)
+        return redirect("/admin/monabbeh?msg=tampered")
+    if status == "unavailable":
+        app.logger.warning("apksigner unavailable (%s); using the built-in verifier", detail)
+        try:
+            sig_ok, sig_reason, signer = apkcheck.verify_signature(raw)
+        except Exception as exc:  # noqa: BLE001 - a weird file must not 500 the page
+            app.logger.warning("apk verify failed: %s", type(exc).__name__)
+            sig_ok, sig_reason, signer = False, "badblock", None
+        if not sig_ok:
+            if sig_reason in ("badsig", "baddigest", "badblock", "badcert"):
+                return redirect("/admin/monabbeh?msg=tampered")
+            return redirect("/admin/monabbeh?msg=nosig")
     if (signer or "") != MONABBEH_CERT_SHA256:
         return redirect("/admin/monabbeh?msg=wrongkey")
     apk_version = str(info.get("version_name") or info.get("version_code") or "").strip()

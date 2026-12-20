@@ -3,8 +3,17 @@ FROM python:3.11-slim
 
 # ffmpeg is needed to merge video+audio and to make MP3 files
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+ && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl unzip default-jre-headless \
  && rm -rf /var/lib/apt/lists/*
+
+# the official Android APK verifier: /admin/monabbeh vets every upload with it
+RUN mkdir -p /opt/android \
+ && curl -sSL -o /tmp/bt.zip https://dl.google.com/android/repository/build-tools_r34-linux.zip \
+ && unzip -q -j /tmp/bt.zip 'android-14/apksigner' 'android-14/lib/apksigner.jar' -d /opt/android \
+ && rm -f /tmp/bt.zip \
+ && chmod +x /opt/android/apksigner
+
+ENV APKSIGNER_BIN=/opt/android/apksigner
 
 WORKDIR /app
 COPY requirements.txt .
