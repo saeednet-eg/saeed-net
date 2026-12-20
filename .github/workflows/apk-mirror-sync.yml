@@ -88,6 +88,12 @@ jobs:
           cp -v "$newest" _site/download/idscan-1.0.17.apk
           ls -l _site/download | tail -5
           printf '%s\n' '<!doctype html><meta charset="utf-8"><title>downloads</title><body style="font-family:system-ui;background:#000;color:#eee;padding:24px"><h1 style="font-size:18px">ملفات التحميل</h1>' > _site/index.html
+      - name: Write the scanner update feed
+        run: |
+          set -euo pipefail
+          mkdir -p _site/api/scan
+          python3 scanfeed.py > _site/api/scan/latest.json
+          cat _site/api/scan/latest.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

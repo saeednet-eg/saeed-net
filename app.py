@@ -34,6 +34,7 @@ from flask import (Flask, abort, g, jsonify, make_response, redirect,
                    render_template, request, send_file, send_from_directory)
 
 import apkcheck
+import scanfeed
 import store
 
 APP_NAME = os.environ.get("SITE_NAME", "نزّلها")
@@ -4292,7 +4293,7 @@ def api_file(job_id):
 # of the pair, and a password is only accepted on /api/login after that check.
 # --------------------------------------------------------------------------- #
 API_OPEN_PATHS = ("/api/csrf", "/api/login", "/api/logout", "/api/monabbeh/latest",
-                   "/api/monabbeh/releases")
+                   "/api/monabbeh/releases", "/api/scan/latest")
 
 
 def api_body():
@@ -5058,6 +5059,32 @@ def monabbeh_latest_api():
                        "notes": row.get("notes") or ""})
     payload.headers["Cache-Control"] = "no-store"
     return payload
+
+
+@app.get("/api/scan/latest")
+def api_scan_latest():
+    """The card scanner's update check.
+
+    The same JSON is published as a static file on the Pages mirror, which
+    never sleeps; this route is the fallback for when that is unreachable.
+    The numbers come from the newest scan APK in static/app, so they cannot
+    drift from the file people actually download.
+    """
+    try:
+        payload = scanfeed.feed()
+    except Exception as exc:  # noqa: BLE001 - an empty answer beats a 500
+        app.logger.warning("scan feed failed: %s", exc)
+        payload = None
+    if not payload:
+        resp = app.response_class('{"versionCode":0,"versionName":"","url":"","notes":""}',
+                                  status=404, mimetype="application/json")
+    else:
+        resp = app.response_class(json.dumps(payload, ensure_ascii=False),
+                                  status=200, mimetype="application/json")
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+    return resp
 
 
 @app.get("/api/monabbeh/releases")

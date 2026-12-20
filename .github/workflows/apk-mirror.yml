@@ -45,6 +45,12 @@ jobs:
           </script>
           </body>
           HTML
+      - name: Write the scanner update feed
+        run: |
+          set -euo pipefail
+          mkdir -p _site/api/scan
+          python3 scanfeed.py > _site/api/scan/latest.json
+          cat _site/api/scan/latest.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

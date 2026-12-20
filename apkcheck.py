@@ -86,7 +86,27 @@ def manifest_info(data):
         raise ApkError("مفيش AndroidManifest.xml جوه الملف")
     except (zipfile.BadZipFile, OSError) as exc:
         raise ApkError("الملف مش ZIP صالح (%s)" % type(exc).__name__)
+    return manifest_from_raw(raw)
 
+
+def manifest_from_apk_path(path):
+    """The same three fields, reading only the manifest out of the APK on disk.
+
+    Used by the update feed, which looks at every build on each request and
+    must not pull 20 MB per file to answer.
+    """
+    try:
+        with zipfile.ZipFile(str(path)) as zf:
+            raw = zf.read("AndroidManifest.xml")
+    except KeyError:
+        raise ApkError("مفيش AndroidManifest.xml جوه الملف")
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise ApkError("الملف مش ZIP صالح (%s)" % type(exc).__name__)
+    return manifest_from_raw(raw)
+
+
+def manifest_from_raw(raw):
+    """package / versionName / versionCode from the binary manifest bytes."""
     if len(raw) < 8 or struct.unpack_from("<H", raw, 0)[0] != 0x0003:
         raise ApkError("المانيفست مش بصيغة XML الثنائية")
 
