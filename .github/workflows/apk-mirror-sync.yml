@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: sync-monabbeh-apks
@@ -53,6 +54,7 @@ jobs:
             echo "saved $target ($got)"
           done
       - name: Commit and push what is new
+        id: commit
         run: |
           set -euo pipefail
           git config user.name "apk-mirror-bot"
@@ -60,7 +62,16 @@ jobs:
           git add static/app
           if git diff --cached --quiet; then
             echo "mirror already up to date"
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git commit -m "mirror: pull new monabbeh releases from the site"
           git push
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+      # A push made with GITHUB_TOKEN does not start other workflows, so the
+      # Pages publish is asked for explicitly.
+      - name: Republish the mirror
+        if: steps.commit.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run publish-apk-mirror.yml --ref main
