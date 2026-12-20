@@ -4780,12 +4780,23 @@ def scan_apk_1032_download():
                                as_attachment=True, download_name=SCAN_APK_1032_NAME)
 
 
+SCAN_APK_1033_NAME = "scan-1.0.33.apk"
+
+
+@app.get("/download/" + SCAN_APK_1033_NAME)
+def scan_apk_1033_download():
+    """Card scanner 1.0.33. 1.0.29, 1.0.30, 1.0.31 and 1.0.32 keep their links."""
+    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1033_NAME,
+                               mimetype="application/vnd.android.package-archive",
+                               as_attachment=True, download_name=SCAN_APK_1033_NAME)
+
+
 @app.get("/download/idscan-1.0.17.apk")
 def scan_apk_1017_alias():
     """Old idscan link name; serves the newest build."""
-    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1032_NAME,
+    return send_from_directory(str(Path(app.static_folder) / "app"), SCAN_APK_1033_NAME,
                                mimetype="application/vnd.android.package-archive",
-                               as_attachment=True, download_name=SCAN_APK_1032_NAME)
+                               as_attachment=True, download_name=SCAN_APK_1033_NAME)
 
 
 MONABBEH_APK_322_NAME = "monabbeh-3.2.2.apk"
