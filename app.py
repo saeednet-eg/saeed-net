@@ -4291,7 +4291,8 @@ def api_file(job_id):
 # token), so no door here is weaker than a form: every POST needs both halves
 # of the pair, and a password is only accepted on /api/login after that check.
 # --------------------------------------------------------------------------- #
-API_OPEN_PATHS = ("/api/csrf", "/api/login", "/api/logout", "/api/monabbeh/latest")
+API_OPEN_PATHS = ("/api/csrf", "/api/login", "/api/logout", "/api/monabbeh/latest",
+                   "/api/monabbeh/releases")
 
 
 def api_body():
@@ -5022,6 +5023,35 @@ def monabbeh_latest_api():
     payload = jsonify({"version": row.get("version") or "",
                        "url": monabbeh_release_url(row.get("version") or ""),
                        "notes": row.get("notes") or ""})
+    payload.headers["Cache-Control"] = "no-store"
+    return payload
+
+
+@app.get("/api/monabbeh/releases")
+def monabbeh_releases_api():
+    """Every published release, newest first, with the hash of each file.
+
+    The GitHub Actions mirror (apk-mirror-sync.yml) reads this list and copies
+    any version it does not have yet into static/app, so a build published from
+    /admin/monabbeh reaches the Pages mirror without anyone touching the repo.
+    """
+    rows = []
+    try:
+        rows = store.monabbeh_releases(100)
+    except Exception as exc:  # noqa: BLE001 - an empty list is a valid answer
+        app.logger.warning("monabbeh releases failed: %s", exc)
+    out = []
+    for row in rows or []:
+        version = row.get("version") or ""
+        if not MONABBEH_VERSION_RE.match(version):
+            continue
+        out.append({"version": version,
+                    "version_code": row.get("version_code"),
+                    "url": monabbeh_release_url(version),
+                    "sha256": row.get("sha256") or "",
+                    "bytes": row.get("bytes"),
+                    "notes": row.get("notes") or ""})
+    payload = jsonify({"count": len(out), "releases": out})
     payload.headers["Cache-Control"] = "no-store"
     return payload
 

@@ -1,0 +1,66 @@
+# Keeps the Pages mirror in step with what the owner publishes from
+# /admin/monabbeh. The APK bytes live in the site's database, so the site is
+# asked which releases exist (/api/monabbeh/releases) and any version missing
+# from static/app is pulled in, checked against its sha256, and committed.
+# The commit then triggers publish-apk-mirror, which redeploys Pages.
+name: sync-monabbeh-apks
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-monabbeh-apks
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pull releases the mirror does not have yet
+        run: |
+          set -euo pipefail
+          site=https://saeed-net.onrender.com
+          # The Render free instance sleeps; --retry rides out the cold start.
+          json=$(curl -sS --retry 8 --retry-delay 15 --retry-all-errors -m 300 \
+                    "$site/api/monabbeh/releases")
+          echo "$json" | head -c 400; echo
+          count=$(echo "$json" | jq -r '.count // 0')
+          echo "site reports $count releases"
+          echo "$json" | jq -r '.releases[]? | [.version, .sha256, .url] | @tsv' |
+          while IFS=$'\t' read -r ver sha url; do
+            [ -n "$ver" ] || continue
+            target="static/app/monabbeh-$ver.apk"
+            if [ -f "$target" ]; then
+              echo "have $target"
+              continue
+            fi
+            echo "fetching monabbeh $ver"
+            tmp="$RUNNER_TEMP/monabbeh-$ver.apk"
+            curl -sSL --retry 8 --retry-delay 15 --retry-all-errors -m 900 -o "$tmp" \
+                 "$site/download/monabbeh-$ver.apk"
+            got=$(sha256sum "$tmp" | cut -d' ' -f1)
+            if [ -n "$sha" ] && [ "$got" != "$sha" ]; then
+              echo "sha256 mismatch for $ver: got $got, site says $sha" >&2
+              exit 1
+            fi
+            cp "$tmp" "$target"
+            echo "saved $target ($got)"
+          done
+      - name: Commit and push what is new
+        run: |
+          set -euo pipefail
+          git config user.name "apk-mirror-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add static/app
+          if git diff --cached --quiet; then
+            echo "mirror already up to date"
+            exit 0
+          fi
+          git commit -m "mirror: pull new monabbeh releases from the site"
+          git push
