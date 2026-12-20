@@ -1,0 +1,57 @@
+# A permanent home for the APKs: GitHub Pages never sleeps, so a download link
+# keeps working even when the Render free instance is asleep.
+# Published at https://saeednet-eg.github.io/saeed-net/download/<file>.apk
+name: publish-apk-mirror
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'static/app/**'
+      - '.github/workflows/apk-mirror.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect the APKs
+        run: |
+          mkdir -p _site/download
+          cp -v static/app/*.apk _site/download/
+          ls -l _site/download
+          cat > _site/index.html <<'HTML'
+          <!doctype html>
+          <meta charset="utf-8">
+          <title>downloads</title>
+          <body style="font-family:system-ui;background:#000;color:#eee;padding:24px">
+          <h1 style="font-size:18px">ملفات التحميل</h1>
+          <ul id="list"></ul>
+          <script>
+          fetch('download/').catch(()=>{});
+          </script>
+          </body>
+          HTML
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
