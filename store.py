@@ -1780,13 +1780,15 @@ def monabbeh_release(version):
 
 
 def monabbeh_latest():
-    return run("SELECT id, version, notes, filename, bytes, sha256, created_at "
-               "FROM monabbeh_releases ORDER BY id DESC LIMIT 1", fetch="one")
+    return run("SELECT id, version, notes, filename, bytes, sha256, created_at, "
+               "version_code FROM monabbeh_releases "
+               "ORDER BY COALESCE(version_code, 0) DESC, id DESC LIMIT 1", fetch="one")
 
 
 def monabbeh_releases(limit=40):
     return run("SELECT id, version, notes, filename, bytes, sha256, created_at, "
-               "uploaded_by, version_code FROM monabbeh_releases ORDER BY id DESC LIMIT %s",
+               "uploaded_by, version_code FROM monabbeh_releases "
+               "ORDER BY COALESCE(version_code, 0) DESC, id DESC LIMIT %s",
                (int(limit),), fetch="all") or []
 
 

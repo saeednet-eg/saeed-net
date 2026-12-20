@@ -4875,7 +4875,17 @@ def admin_monabbeh_upload():
         return redirect("/admin/monabbeh?msg=badapk")
     if (info.get("package") or "") != MONABBEH_PACKAGE:
         return redirect("/admin/monabbeh?msg=wrongapp")
-    if (info.get("signer_sha256") or "") != MONABBEH_CERT_SHA256:
+    # the signature itself, not just the certificate it claims
+    try:
+        sig_ok, sig_reason, signer = apkcheck.verify_signature(raw)
+    except Exception as exc:  # noqa: BLE001 - a weird file must not 500 the page
+        app.logger.warning("apk verify failed: %s", type(exc).__name__)
+        sig_ok, sig_reason, signer = False, "badblock", None
+    if not sig_ok:
+        if sig_reason in ("badsig", "baddigest", "badblock", "badcert"):
+            return redirect("/admin/monabbeh?msg=tampered")
+        return redirect("/admin/monabbeh?msg=nosig")
+    if (signer or "") != MONABBEH_CERT_SHA256:
         return redirect("/admin/monabbeh?msg=wrongkey")
     apk_version = str(info.get("version_name") or info.get("version_code") or "").strip()
     if not MONABBEH_VERSION_RE.match(apk_version):

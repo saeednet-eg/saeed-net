@@ -73,9 +73,11 @@
   </div>
   {% endif %}
   {% if msg == 'deleted' %}<div class="card"><div class="oktitle">اتمسح.</div></div>{% endif %}
-  {% if msg in ['csrf','version','file','big','type','badapk','wrongapp','wrongkey','error'] %}<div class="card"><div class="err">
+  {% if msg in ['csrf','version','file','big','type','badapk','wrongapp','wrongkey','tampered','nosig','error'] %}<div class="card"><div class="err">
     {% if msg == 'wrongapp' %}الملف ده مش تطبيق منبّه — الباكدج اللي جوه الملف مش <code>com.saeed.monabbeh</code>. ارفع نسخة منبّه بس.
-    {% elif msg == 'wrongkey' %}الملف مش موقّع بمفتاح منبّه الرسمي، فمينفعش يتنشر (التحديث مش هيركب على النسخ القديمة). وقّعه بمفتاح منبّه الأول وارفع تاني.
+    {% elif msg == 'wrongkey' %}الملف موقّع صح بس بمفتاح تاني مش مفتاح منبّه الرسمي، فمينفعش يتنشر (التحديث مش هيركب على النسخ القديمة).
+    {% elif msg == 'tampered' %}توقيع الملف تالف — يعني الملف اتعدّل بعد ما اتوقّع، أو التوقيع نفسه مش سليم. وقّعه من جديد وارفع.
+    {% elif msg == 'nosig' %}الملف مش موقّع بصيغة حديثة (v2/v3). وقّعه بـapksigner وارفع تاني.
     {% elif msg == 'badapk' %}الملف مش APK سليم — مش قادر أقرأ المانيفست بتاعه.
     {% elif msg == 'version' %}رقم النسخة اللي جوه الملف غير صالح.
     {% elif msg == 'file' %}اختار ملف APK الأول.

@@ -9,8 +9,10 @@ with the منبّه release key. Everything here works on the bytes of the APK:
   * the signer certificate comes from the APK Signing Block (scheme v3, then v2)
     and falls back to the old META-INF/*.RSA PKCS#7 file when the block is absent
 
-Nothing is verified cryptographically; the point is to reject the wrong app or
-the wrong signing key, not to replace apksigner.
+The signature is verified for real: the v2/v3 signer's RSA signature over the
+signed-data block is checked against its embedded public key, and the chunked
+content digests of the file are recomputed and compared. An APK that fails that
+check is refused, so a hand-edited file cannot ride on a copied certificate.
 """
 
 import hashlib
@@ -217,3 +219,281 @@ def inspect(data):
     info = manifest_info(data)
     info["signer_sha256"] = signer_sha256(data)
     return info
+
+# --------------------------------------------------------------------------- #
+# ASN.1 / RSA helpers (stdlib only, just enough for an APK signer)
+# --------------------------------------------------------------------------- #
+def _der_read(buf, pos):
+    """Read one DER element: returns (tag, header_len, content_len)."""
+    tag = buf[pos]
+    pos += 1
+    (length,) = (buf[pos],)
+    pos += 1
+    if length & 0x80:
+        n = length & 0x7F
+        length = int.from_bytes(buf[pos:pos + n], "big")
+        pos += n
+    return tag, pos, length
+
+
+def _der_children(buf, pos, end):
+    out = []
+    while pos < end:
+        tag, content, length = _der_read(buf, pos)
+        out.append((tag, content, length))
+        pos = content + length
+    return out
+
+
+def _rsa_public_key(spki):
+    """(n, e) from a SubjectPublicKeyInfo DER, or None when it is not RSA."""
+    try:
+        tag, content, length = _der_read(spki, 0)
+        if tag != 0x30:
+            return None
+        outer = _der_children(spki, content, content + length)
+        if len(outer) < 2:
+            return None
+        alg_tag, alg_content, alg_len = outer[0]
+        oid_tag, oid_content, oid_len = _der_read(spki, alg_content)
+        oid = spki[oid_content:oid_content + oid_len]
+        if oid != bytes.fromhex("2a864886f70d010101"):   # rsaEncryption
+            return None
+        bit_tag, bit_content, bit_len = outer[1]
+        if bit_tag != 0x03:
+            return None
+        inner = spki[bit_content + 1:bit_content + bit_len]   # skip unused-bits byte
+        t2, c2, l2 = _der_read(inner, 0)
+        if t2 != 0x30:
+            return None
+        parts = _der_children(inner, c2, c2 + l2)
+        if len(parts) < 2:
+            return None
+        n = int.from_bytes(inner[parts[0][1]:parts[0][1] + parts[0][2]], "big")
+        e = int.from_bytes(inner[parts[1][1]:parts[1][1] + parts[1][2]], "big")
+        return n, e
+    except (IndexError, ValueError):
+        return None
+
+
+def _cert_rsa_key(cert):
+    """(n, e) of the public key inside an X.509 certificate, or None."""
+    try:
+        tag, content, length = _der_read(cert, 0)
+        kids = _der_children(cert, content, content + length)
+        if not kids:
+            return None
+        _t, tbs_start, tbs_len = kids[0]
+        tbs = cert[tbs_start:tbs_start + tbs_len]
+        pos = 0
+        while pos < len(tbs):
+            t, c, l = _der_read(tbs, pos)
+            key = _rsa_public_key(tbs[pos:c + l])
+            if key:
+                return key
+            pos = c + l
+    except (IndexError, ValueError):
+        return None
+    return None
+
+
+# DigestInfo prefixes for EMSA-PKCS1-v1_5
+_DIGEST_INFO = {
+    0x0103: ("sha256", bytes.fromhex("3031300d060960864801650304020105000420")),
+    0x0104: ("sha512", bytes.fromhex("3051300d060960864801650304020305000440")),
+}
+
+
+def _rsa_pkcs1_verify(spki, signature, message, alg_id):
+    """True when `signature` is a valid PKCS#1 v1.5 signature over `message`."""
+    info = _DIGEST_INFO.get(alg_id)
+    if not info:
+        return False
+    key = _rsa_public_key(spki)
+    if not key:
+        return False
+    n, e = key
+    k = (n.bit_length() + 7) // 8
+    if len(signature) != k:
+        return False
+    s = int.from_bytes(signature, "big")
+    if s >= n:
+        return False
+    em = pow(s, e, n).to_bytes(k, "big")
+    name, prefix = info
+    digest = hashlib.new(name, message).digest()
+    wanted = prefix + digest
+    # 0x00 0x01 0xFF..FF 0x00 || DigestInfo
+    if not em.startswith(b"\x00\x01"):
+        return False
+    pad_end = em.find(b"\x00", 2)
+    if pad_end < 10:
+        return False
+    if any(b != 0xFF for b in em[2:pad_end]):
+        return False
+    return em[pad_end + 1:] == wanted
+
+
+# --------------------------------------------------------------------------- #
+# APK Signature Scheme v2/v3: content digests + signature
+# --------------------------------------------------------------------------- #
+def _chunked_digest(section, algo):
+    chunk = 1024 * 1024
+    digests = []
+    for i in range(0, len(section), chunk):
+        part = section[i:i + chunk]
+        h = hashlib.new(algo)
+        h.update(b"\xa5")
+        h.update(struct.pack("<I", len(part)))
+        h.update(part)
+        digests.append(h.digest())
+    top = hashlib.new(algo)
+    top.update(b"\x5a")
+    top.update(struct.pack("<I", len(digests)))
+    for d in digests:
+        top.update(d)
+    return top.digest()
+
+
+def _apk_content_digest(data, algo):
+    """The v2/v3 content digest of the whole file for one hash algorithm.
+
+    The three sections are chunked independently (1 MiB chunks), every chunk is
+    hashed as H(0xa5 || uint32le(len) || chunk), and the digest is
+    H(0x5a || uint32le(total chunk count) || all chunk digests).
+    """
+    eocd = data.rfind(b"PK\x05\x06")
+    if eocd < 0:
+        return None
+    (cd_offset,) = struct.unpack_from("<I", data, eocd + 16)
+    magic_at = cd_offset - 16
+    if magic_at < 0 or data[magic_at:cd_offset] != SIG_BLOCK_MAGIC:
+        return None
+    (block_size,) = struct.unpack_from("<Q", data, cd_offset - 24)
+    block_start = cd_offset - block_size - 8
+    if block_start < 0:
+        return None
+    eocd_bytes = bytearray(data[eocd:eocd + 22])
+    eocd_bytes[16:20] = struct.pack("<I", block_start)
+    chunk = 1024 * 1024
+    digests = []
+    for section in (data[:block_start], data[cd_offset:eocd], bytes(eocd_bytes)):
+        for i in range(0, len(section), chunk):
+            part = section[i:i + chunk]
+            h = hashlib.new(algo)
+            h.update(b"\xa5")
+            h.update(struct.pack("<I", len(part)))
+            h.update(part)
+            digests.append(h.digest())
+    top = hashlib.new(algo)
+    top.update(b"\x5a")
+    top.update(struct.pack("<I", len(digests)))
+    for d in digests:
+        top.update(d)
+    return top.digest()
+
+
+def _parse_signers(block_id, value):
+    """[{signed_data, signatures:[(alg, sig)], public_key, certs:[der]}]"""
+    out = []
+    signers, _ = _lp(value, 0)
+    pos = 0
+    while pos < len(signers):
+        signer, pos = _lp(signers, pos)
+        signed_data, p = _lp(signer, 0)
+        if block_id == V3_BLOCK_ID:
+            p += 8                                  # minSdk, maxSdk
+        sigs_blob, p = _lp(signer, p)
+        pubkey, p = _lp(signer, p)
+        digests_blob, q = _lp(signed_data, 0)
+        certs_blob, q = _lp(signed_data, q)
+        digests = []
+        dpos = 0
+        while dpos < len(digests_blob):
+            entry, dpos = _lp(digests_blob, dpos)
+            (alg,) = struct.unpack_from("<I", entry, 0)
+            digest, _ = _lp(entry, 4)
+            digests.append((alg, digest))
+        certs = []
+        cpos = 0
+        while cpos < len(certs_blob):
+            cert, cpos = _lp(certs_blob, cpos)
+            certs.append(cert)
+        sigs = []
+        spos = 0
+        while spos < len(sigs_blob):
+            entry, spos = _lp(sigs_blob, spos)
+            (alg,) = struct.unpack_from("<I", entry, 0)
+            sig, _ = _lp(entry, 4)
+            sigs.append((alg, sig))
+        out.append({"signed_data": signed_data, "signatures": sigs,
+                    "public_key": pubkey, "certs": certs, "digests": digests})
+    return out
+
+
+def verify_signature(data):
+    """Verify the APK's v3/v2 signature.
+
+    Returns (ok, reason, signer_cert_sha256). reason is a short code:
+      'ok', 'nosig', 'badblock', 'badcert', 'badsig', 'baddigest'
+    """
+    eocd = data.rfind(b"PK\x05\x06")
+    if eocd < 0:
+        return False, "nosig", None
+    (cd_offset,) = struct.unpack_from("<I", data, eocd + 16)
+    magic_at = cd_offset - 16
+    if magic_at < 0 or data[magic_at:cd_offset] != SIG_BLOCK_MAGIC:
+        return False, "nosig", None
+    (block_size,) = struct.unpack_from("<Q", data, cd_offset - 24)
+    block_start = cd_offset - block_size - 8
+    if block_start < 0:
+        return False, "badblock", None
+    pos = block_start + 8
+    pairs = {}
+    try:
+        while pos + 12 <= cd_offset - 24:
+            (plen,) = struct.unpack_from("<Q", data, pos)
+            pos += 8
+            if plen < 4:
+                break
+            (bid,) = struct.unpack_from("<I", data, pos)
+            pairs[bid] = data[pos + 4:pos + int(plen)]
+            pos += int(plen)
+    except struct.error:
+        return False, "badblock", None
+
+    for block_id in (V3_BLOCK_ID, V2_BLOCK_ID):
+        value = pairs.get(block_id)
+        if not value:
+            continue
+        try:
+            signers = _parse_signers(block_id, value)
+        except (struct.error, IndexError):
+            return False, "badblock", None
+        if not signers:
+            return False, "nosig", None
+        for signer in signers:
+            verified = False
+            for alg, sig in signer["signatures"]:
+                if _rsa_pkcs1_verify(signer["public_key"], sig, signer["signed_data"], alg):
+                    verified = True
+                    algo = _DIGEST_INFO[alg][0]
+                    wanted = dict(signer["digests"]).get(alg)
+                    if not wanted:
+                        continue
+                    actual = _apk_content_digest(data, algo)
+                    if actual != wanted:
+                        return False, "baddigest", None
+                    break
+            if not verified:
+                return False, "badsig", None
+        cert = signers[0]["certs"][0] if signers[0]["certs"] else None
+        if not cert:
+            return False, "badcert", None
+        # the certificate must carry the key that actually signed
+        cert_key = _cert_rsa_key(cert)
+        signer_key = _rsa_public_key(signers[0]["public_key"])
+        if not cert_key or cert_key != signer_key:
+            return False, "badcert", None
+        return True, "ok", hashlib.sha256(cert).hexdigest()
+    return False, "nosig", None
