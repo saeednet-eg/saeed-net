@@ -1,8 +1,11 @@
 # Keeps the Pages mirror in step with what the owner publishes from
 # /admin/monabbeh. The APK bytes live in the site's database, so the site is
 # asked which releases exist (/api/monabbeh/releases) and any version missing
-# from static/app is pulled in, checked against its sha256, and committed.
-# The commit then triggers publish-apk-mirror, which redeploys Pages.
+# from static/app is pulled in, checked against its sha256, committed, and
+# published to Pages in the same run.
+#
+# A push made with GITHUB_TOKEN does not start other workflows, so this
+# workflow publishes Pages itself instead of relying on publish-apk-mirror.
 name: sync-monabbeh-apks
 
 on:
@@ -12,10 +15,11 @@ on:
 
 permissions:
   contents: write
-  actions: write
+  pages: write
+  id-token: write
 
 concurrency:
-  group: sync-monabbeh-apks
+  group: pages
   cancel-in-progress: false
 
 jobs:
@@ -54,7 +58,6 @@ jobs:
             echo "saved $target ($got)"
           done
       - name: Commit and push what is new
-        id: commit
         run: |
           set -euo pipefail
           git config user.name "apk-mirror-bot"
@@ -62,16 +65,32 @@ jobs:
           git add static/app
           if git diff --cached --quiet; then
             echo "mirror already up to date"
-            echo "pushed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git commit -m "mirror: pull new monabbeh releases from the site"
           git push
-          echo "pushed=true" >> "$GITHUB_OUTPUT"
-      # A push made with GITHUB_TOKEN does not start other workflows, so the
-      # Pages publish is asked for explicitly.
-      - name: Republish the mirror
-        if: steps.commit.outputs.pushed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run publish-apk-mirror.yml --ref main
+
+  publish:
+    needs: sync
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect the APKs
+        run: |
+          set -euo pipefail
+          mkdir -p _site/download
+          cp -v static/app/*.apk _site/download/
+          # the old idscan name keeps pointing at the newest scanner build
+          newest=$(ls static/app/scan-*.apk | sort -V | tail -1)
+          cp -v "$newest" _site/download/idscan-1.0.17.apk
+          ls -l _site/download | tail -5
+          printf '%s\n' '<!doctype html><meta charset="utf-8"><title>downloads</title><body style="font-family:system-ui;background:#000;color:#eee;padding:24px"><h1 style="font-size:18px">ملفات التحميل</h1>' > _site/index.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
