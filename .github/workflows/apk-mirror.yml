@@ -29,6 +29,9 @@ jobs:
         run: |
           mkdir -p _site/download
           cp -v static/app/*.apk _site/download/
+          # the old idscan name keeps pointing at the newest scanner build
+          newest=$(ls static/app/scan-*.apk | sort -V | tail -1)
+          cp -v "$newest" _site/download/idscan-1.0.17.apk
           ls -l _site/download
           cat > _site/index.html <<'HTML'
           <!doctype html>
