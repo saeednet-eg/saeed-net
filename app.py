@@ -5086,6 +5086,32 @@ def monabbeh_version_download(version):
     abort(404)
 
 
+def monabbeh_static_latest():
+    """The newest monabbeh build shipped in static/app, or None.
+
+    Releases uploaded from the admin page live in the database; builds shipped
+    with the site live in static/app. The newest of the two is the real latest,
+    whichever way it arrived.
+    """
+    best = None
+    folder = Path(app.static_folder) / "app"
+    for path in folder.glob("monabbeh-*.apk"):
+        try:
+            info = apkcheck.manifest_from_apk_path(path)
+        except apkcheck.ApkError:
+            continue
+        if info.get("package") not in (None, MONABBEH_PACKAGE):
+            continue
+        code = info.get("version_code")
+        if not isinstance(code, int):
+            continue
+        if best is None or code > best["version_code"]:
+            best = {"version": (info.get("version_name") or "").strip(),
+                    "version_code": code,
+                    "file": path.name}
+    return best
+
+
 @app.get("/api/monabbeh/latest")
 def monabbeh_latest_api():
     row = None
@@ -5093,14 +5119,24 @@ def monabbeh_latest_api():
         row = store.monabbeh_latest()
     except Exception as exc:  # noqa: BLE001
         app.logger.warning("monabbeh latest failed: %s", exc)
-    if not row:
+    version = (row or {}).get("version") or ""
+    notes = (row or {}).get("notes") or ""
+    try:
+        row_code = int((row or {}).get("version_code") or 0)
+    except (TypeError, ValueError):
+        row_code = 0
+    static = monabbeh_static_latest()
+    if static and static["version_code"] > row_code:
+        version = static["version"]
+        notes = ""
+    if not version:
         resp = jsonify({"version": "", "url": "", "notes": ""})
         resp.status_code = 404
         resp.headers["Cache-Control"] = "no-store"
         return resp
-    payload = jsonify({"version": row.get("version") or "",
-                       "url": monabbeh_release_url(row.get("version") or ""),
-                       "notes": row.get("notes") or ""})
+    payload = jsonify({"version": version,
+                       "url": monabbeh_release_url(version),
+                       "notes": notes})
     payload.headers["Cache-Control"] = "no-store"
     return payload
 

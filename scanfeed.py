@@ -1,39 +1,48 @@
-"""The card scanner's update feed.
+"""The update feeds the Android apps read.
 
-The Android app asks one small question: which build is the newest? This
-module answers it from the APKs themselves, so the numbers can never drift
-from the file people download.
+Each app asks one small question: which build is the newest? This module
+answers it from the APKs themselves, so the numbers can never drift from the
+file people download.
 
-It is written twice from the same source: as a static JSON file on the Pages
-mirror (which never sleeps) and as /api/scan/latest on the site (a fallback).
+Each feed is written twice from the same source: as a static JSON file on the
+Pages mirror (which never sleeps) and as an /api/... route on the site (a
+fallback).
 """
 
 import json
 import re
+import sys
 from pathlib import Path
 
 import apkcheck
 
 APP_DIR = Path(__file__).resolve().parent / "static" / "app"
 PAGES_DOWNLOAD = "https://saeednet-eg.github.io/saeed-net/download/"
-NOTES_FILE = APP_DIR / "scan-notes.txt"
-SCAN_FILE_RE = re.compile(r"^scan-([0-9][0-9A-Za-z._-]*)\.apk$")
-SCANNER_PACKAGE = "com.saeed.idscan"
+
+# name prefix -> (package, notes file)
+FEEDS = {
+    "scan": ("com.saeed.idscan", "scan-notes.txt"),
+    "monabbeh": ("com.saeed.monabbeh", "monabbeh-notes.txt"),
+}
+FILE_RE = re.compile(r"^(scan|monabbeh)-([0-9][0-9A-Za-z._-]*)\.apk$")
 
 
-def notes():
+def notes(name):
     """The one line shown for the newest build, kept next to the APKs."""
     try:
-        return NOTES_FILE.read_text(encoding="utf-8").strip()
-    except OSError:
+        return (APP_DIR / FEEDS[name][1]).read_text(encoding="utf-8").strip()
+    except (OSError, KeyError):
         return ""
 
 
-def builds():
-    """Every scanner APK in static/app, newest last."""
+def builds(name):
+    """Every APK of this app in static/app, newest last."""
+    if name not in FEEDS:
+        raise KeyError(name)
+    package = FEEDS[name][0]
     rows = []
-    for path in APP_DIR.glob("scan-*.apk"):
-        match = SCAN_FILE_RE.match(path.name)
+    for path in APP_DIR.glob(name + "-*.apk"):
+        match = FILE_RE.match(path.name)
         if not match:
             continue
         try:
@@ -43,26 +52,27 @@ def builds():
         code = info.get("version_code")
         if not isinstance(code, int):
             continue
-        if info.get("package") not in (None, SCANNER_PACKAGE):
+        if info.get("package") not in (None, package):
             continue
         rows.append({"file": path.name,
                      "version_code": code,
-                     "version_name": info.get("version_name") or match.group(1)})
+                     "version_name": info.get("version_name") or match.group(2)})
     rows.sort(key=lambda row: row["version_code"])
     return rows
 
 
-def feed():
+def feed(name="scan"):
     """The JSON the app reads. Raises when there is no build to point at."""
-    rows = builds()
+    rows = builds(name)
     if not rows:
-        raise RuntimeError("مفيش نسخة سكان في static/app")
+        raise RuntimeError("مفيش نسخة %s في static/app" % name)
     newest = rows[-1]
     return {"versionCode": newest["version_code"],
             "versionName": newest["version_name"],
             "url": PAGES_DOWNLOAD + newest["file"],
-            "notes": notes()}
+            "notes": notes(name)}
 
 
 if __name__ == "__main__":
-    print(json.dumps(feed(), ensure_ascii=False))
+    which = sys.argv[1] if len(sys.argv) > 1 else "scan"
+    print(json.dumps(feed(which), ensure_ascii=False))

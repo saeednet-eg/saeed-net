@@ -45,12 +45,13 @@ jobs:
           </script>
           </body>
           HTML
-      - name: Write the scanner update feed
+      - name: Write the app update feeds
         run: |
           set -euo pipefail
-          mkdir -p _site/api/scan
-          python3 scanfeed.py > _site/api/scan/latest.json
-          cat _site/api/scan/latest.json
+          mkdir -p _site/api/scan _site/api/monabbeh
+          python3 scanfeed.py scan > _site/api/scan/latest.json
+          python3 scanfeed.py monabbeh > _site/api/monabbeh/latest.json
+          cat _site/api/scan/latest.json _site/api/monabbeh/latest.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
