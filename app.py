@@ -2254,6 +2254,25 @@ WIN_URL = os.environ.get("WIN_URL",
                          "https://github.com/%s/releases/latest/download/Nzilha.exe" % WIN_REPO)
 
 APK_NAME = "nzilha-1.0.0.apk"
+
+# Every APK link points at the GitHub Pages mirror: it never sleeps and it does
+# not spend the site host's bandwidth (each APK is ~20 MB). The /download/...
+# routes stay as they are, so old links keep working.
+APK_MIRROR_BASE = ((os.environ.get("APK_MIRROR_BASE")
+                    or "https://saeednet-eg.github.io/saeed-net/download/").strip()).rstrip("/") + "/"
+
+
+def mirror_apk(name):
+    """The permanent download link for an APK that ships in static/app."""
+    return APK_MIRROR_BASE + str(name)
+
+
+def apk_shipped(name):
+    """True when static/app holds this file, so the mirror publishes it."""
+    try:
+        return (Path(app.static_folder) / "app" / str(name)).is_file()
+    except Exception:  # noqa: BLE001 - a bad name is just "not shipped"
+        return False
 APK_VERSION = "1.0.0"
 APK_CODE = "1"
 APK_PACKAGE = "com.nzilha.app"
@@ -2282,7 +2301,8 @@ def apk_page():
     return render_template("download.html", app_name=APP_NAME, version=APK_VERSION,
                            code=APK_CODE, package=APK_PACKAGE, fingerprint=APK_SHA256,
                            size="1.1 MB", bytes_=APK_BYTES, sha=APK_SHA_FILE,
-                           apk=APK_NAME, win_version=WIN_VERSION, win_size=WIN_SIZE,
+                           apk=APK_NAME, apk_url=mirror_apk(APK_NAME),
+                           win_version=WIN_VERSION, win_size=WIN_SIZE,
                            win_url=WIN_URL, win_release=WIN_RELEASE)
 
 
@@ -2311,7 +2331,7 @@ def app_version_info():
         "name": str(out["app_version_name"]),
         "changelog": str(out["app_changelog"]),
         "forced": str(out["app_forced"]).strip() != "0",
-        "apk_url": request.host_url.rstrip("/") + "/download/" + APK_NAME,
+        "apk_url": mirror_apk(APK_NAME),
     }
 
 
@@ -4667,7 +4687,7 @@ def native_version_info():
         "name": str(out["native_version_name"]),
         "changelog": str(out["native_changelog"]),
         "forced": str(out["native_forced"]).strip() == "1",
-        "apk_url": request.host_url.rstrip("/") + "/download/" + NATIVE_APK_LATEST,
+        "apk_url": mirror_apk(NATIVE_APK_LATEST),
         "sha256": str(out["native_apk_sha256"]).strip(),
     }
 
@@ -4956,8 +4976,17 @@ def apksigner_verify(raw):
 
 
 def monabbeh_release_url(version):
-    base = (request.url_root or "").rstrip("/")
-    return "%s/download/monabbeh-%s.apk" % (base, version)
+    """Where to download a release: the mirror when it is published there.
+
+    Releases uploaded from the admin page live in the database and reach the
+    mirror on the next sync run, so until the file is in static/app the site's
+    own route is the only working link.
+    """
+    name = "monabbeh-%s.apk" % version
+    if apk_shipped(name):
+        return mirror_apk(name)
+    base = (request.host_url or "https://saeed-net.onrender.com/").rstrip("/")
+    return "%s/download/%s" % (base, name)
 
 
 @app.get("/admin/monabbeh")
@@ -4975,6 +5004,7 @@ def admin_monabbeh():
     latest = rows[0] if rows else None
     t = csrf_token()
     return csrf_page(render_template("admin_monabbeh.html", app_name=APP_NAME, rows=rows,
+                                     mirror_base=APK_MIRROR_BASE,
                                      latest=latest, me=g.user, csrf=t,
                                      msg=request.args.get("msg") or "",
                                      saved_version=(request.args.get("v") or "").strip(),

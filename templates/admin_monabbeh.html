@@ -63,7 +63,7 @@
     <div class="oktitle">اتنشر ✅</div>
     {% if saved_version %}
       <div class="v">{{ saved_version }}</div>
-      <a class="link" id="puburl" href="/download/monabbeh-{{ saved_version }}.apk">https://saeed-net.onrender.com/download/monabbeh-{{ saved_version }}.apk</a>
+      <a class="link" id="puburl" href="{{ mirror_base|default('/download/') }}monabbeh-{{ saved_version }}.apk">{{ mirror_base|default('/download/') }}monabbeh-{{ saved_version }}.apk</a>
       <button class="btn copy" type="button"
         onclick="var u=document.getElementById('puburl').href;navigator.clipboard.writeText(u).then(function(){document.getElementById('cbtn').textContent='اتنسخ ✓'},function(){document.getElementById('cbtn').textContent='انسخه بإيدك'})"
         id="cbtn">انسخ اللينك</button>

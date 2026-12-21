@@ -58,7 +58,7 @@
     </div>
   </div>
 
-  <a class="btn" href="/download/{{ apk }}" download>حمّل ملف التطبيق (APK)</a>
+  <a class="btn" href="{{ apk_url|default('/download/' ~ apk) }}" download>حمّل ملف التطبيق (APK)</a>
 
   <h2>نسخة ويندوز</h2>
   <div class="hero" style="border-top:none;padding-top:0">
