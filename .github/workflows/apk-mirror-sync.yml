@@ -32,8 +32,15 @@ jobs:
           set -euo pipefail
           site=https://saeed-net.onrender.com
           # The Render free instance sleeps; --retry rides out the cold start.
+          # The site can be down (a suspended host, a cold start that never
+          # clears). That is not a mirror failure: the APKs already published
+          # stay published, so say so and finish green.
           json=$(curl -sS --retry 8 --retry-delay 15 --retry-all-errors -m 300 \
-                    "$site/api/monabbeh/releases")
+                    "$site/api/monabbeh/releases" || true)
+          if ! printf '%s' "$json" | jq -e '.releases' >/dev/null 2>&1; then
+            echo "the site did not answer with a release list; nothing to sync"
+            exit 0
+          fi
           echo "$json" | head -c 400; echo
           count=$(echo "$json" | jq -r '.count // 0')
           echo "site reports $count releases"
