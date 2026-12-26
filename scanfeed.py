@@ -23,8 +23,9 @@ PAGES_DOWNLOAD = "https://saeednet-eg.github.io/saeed-net/download/"
 FEEDS = {
     "scan": ("com.saeed.idscan", "scan-notes.txt"),
     "monabbeh": ("com.saeed.monabbeh", "monabbeh-notes.txt"),
+    "zolma": ("com.saeed.zolma", "zolma-notes.txt"),
 }
-FILE_RE = re.compile(r"^(scan|monabbeh)-([0-9][0-9A-Za-z._-]*)\.apk$")
+FILE_RE = re.compile(r"^(scan|monabbeh|zolma)-([0-9][0-9A-Za-z._-]*)\.apk$")
 
 
 def notes(name):

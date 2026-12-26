@@ -93,15 +93,19 @@ jobs:
           # the old idscan name keeps pointing at the newest scanner build
           newest=$(ls static/app/scan-*.apk | sort -V | tail -1)
           cp -v "$newest" _site/download/idscan-1.0.17.apk
+          # the newest zolma build also answers to one fixed name
+          znewest=$(ls static/app/zolma-*.apk | sort -V | tail -1)
+          cp -v "$znewest" _site/download/zolma-latest.apk
           ls -l _site/download | tail -5
           printf '%s\n' '<!doctype html><meta charset="utf-8"><title>downloads</title><body style="font-family:system-ui;background:#000;color:#eee;padding:24px"><h1 style="font-size:18px">ملفات التحميل</h1>' > _site/index.html
       - name: Write the app update feeds
         run: |
           set -euo pipefail
-          mkdir -p _site/api/scan _site/api/monabbeh
+          mkdir -p _site/api/scan _site/api/monabbeh _site/api/zolma
           python3 scanfeed.py scan > _site/api/scan/latest.json
           python3 scanfeed.py monabbeh > _site/api/monabbeh/latest.json
-          cat _site/api/scan/latest.json _site/api/monabbeh/latest.json
+          python3 scanfeed.py zolma > _site/api/zolma/latest.json
+          cat _site/api/scan/latest.json _site/api/monabbeh/latest.json _site/api/zolma/latest.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
