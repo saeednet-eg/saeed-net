@@ -24,8 +24,9 @@ FEEDS = {
     "scan": ("com.saeed.idscan", "scan-notes.txt"),
     "monabbeh": ("com.saeed.monabbeh", "monabbeh-notes.txt"),
     "zolma": ("com.saeed.zolma", "zolma-notes.txt"),
+    "musiqa": ("com.saeed.musiqa", "musiqa-notes.txt"),
 }
-FILE_RE = re.compile(r"^(scan|monabbeh|zolma)-([0-9][0-9A-Za-z._-]*)\.apk$")
+FILE_RE = re.compile(r"^(scan|monabbeh|zolma|musiqa)-([0-9][0-9A-Za-z._-]*)\.apk$")
 
 
 def notes(name):

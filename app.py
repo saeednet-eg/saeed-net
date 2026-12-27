@@ -4313,7 +4313,8 @@ def api_file(job_id):
 # of the pair, and a password is only accepted on /api/login after that check.
 # --------------------------------------------------------------------------- #
 API_OPEN_PATHS = ("/api/csrf", "/api/login", "/api/logout", "/api/monabbeh/latest",
-                   "/api/monabbeh/releases", "/api/scan/latest", "/api/zolma/latest")
+                   "/api/monabbeh/releases", "/api/scan/latest", "/api/zolma/latest",
+                   "/updates/musiqa.json")
 
 
 def api_body():
@@ -5305,6 +5306,26 @@ def api_scan_latest():
         payload = scanfeed.feed()
     except Exception as exc:  # noqa: BLE001 - an empty answer beats a 500
         app.logger.warning("scan feed failed: %s", exc)
+        payload = None
+    if not payload:
+        resp = app.response_class('{"versionCode":0,"versionName":"","url":"","notes":""}',
+                                  status=404, mimetype="application/json")
+    else:
+        resp = app.response_class(json.dumps(payload, ensure_ascii=False),
+                                  status=200, mimetype="application/json")
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+    return resp
+
+
+@app.get("/updates/musiqa.json")
+def musiqa_update_json():
+    """«موسيقى»'s update check — the same JSON the Pages mirror publishes."""
+    try:
+        payload = scanfeed.feed("musiqa")
+    except Exception as exc:  # noqa: BLE001 - an empty answer beats a 500
+        app.logger.warning("musiqa feed failed: %s", exc)
         payload = None
     if not payload:
         resp = app.response_class('{"versionCode":0,"versionName":"","url":"","notes":""}',

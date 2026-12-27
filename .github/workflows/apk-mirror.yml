@@ -35,6 +35,9 @@ jobs:
           # the newest zolma build also answers to one fixed name
           znewest=$(ls static/app/zolma-*.apk | sort -V | tail -1)
           cp -v "$znewest" _site/download/zolma-latest.apk
+          # the newest musiqa build also answers to one fixed name
+          mnewest=$(ls static/app/musiqa-*.apk | sort -V | tail -1)
+          cp -v "$mnewest" _site/download/musiqa-latest.apk
           ls -l _site/download
           cat > _site/index.html <<'HTML'
           <!doctype html>
@@ -51,11 +54,12 @@ jobs:
       - name: Write the app update feeds
         run: |
           set -euo pipefail
-          mkdir -p _site/api/scan _site/api/monabbeh _site/api/zolma
+          mkdir -p _site/api/scan _site/api/monabbeh _site/api/zolma _site/updates
           python3 scanfeed.py scan > _site/api/scan/latest.json
           python3 scanfeed.py monabbeh > _site/api/monabbeh/latest.json
           python3 scanfeed.py zolma > _site/api/zolma/latest.json
-          cat _site/api/scan/latest.json _site/api/monabbeh/latest.json _site/api/zolma/latest.json
+          python3 scanfeed.py musiqa > _site/updates/musiqa.json
+          cat _site/api/scan/latest.json _site/api/monabbeh/latest.json _site/api/zolma/latest.json _site/updates/musiqa.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
