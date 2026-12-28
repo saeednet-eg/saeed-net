@@ -99,6 +99,9 @@ jobs:
           # the newest musiqa build also answers to one fixed name
           mnewest=$(ls static/app/musiqa-*.apk | sort -V | tail -1)
           cp -v "$mnewest" _site/download/musiqa-latest.apk
+          # the newest privacy build also answers to one fixed name
+          pnewest=$(ls static/app/privacy-*.apk | sort -V | tail -1)
+          cp -v "$pnewest" _site/download/privacy-latest.apk
           ls -l _site/download | tail -5
           printf '%s\n' '<!doctype html><meta charset="utf-8"><title>downloads</title><body style="font-family:system-ui;background:#000;color:#eee;padding:24px"><h1 style="font-size:18px">ملفات التحميل</h1>' > _site/index.html
       - name: Write the app update feeds
@@ -109,7 +112,8 @@ jobs:
           python3 scanfeed.py monabbeh > _site/api/monabbeh/latest.json
           python3 scanfeed.py zolma > _site/api/zolma/latest.json
           python3 scanfeed.py musiqa > _site/updates/musiqa.json
-          cat _site/api/scan/latest.json _site/api/monabbeh/latest.json _site/api/zolma/latest.json _site/updates/musiqa.json
+          python3 scanfeed.py privacy > _site/download/privacy.json
+          cat _site/api/scan/latest.json _site/api/monabbeh/latest.json _site/api/zolma/latest.json _site/updates/musiqa.json _site/download/privacy.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
