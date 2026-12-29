@@ -41,6 +41,10 @@ jobs:
           # the newest privacy build also answers to one fixed name
           pnewest=$(ls static/app/privacy-*.apk | sort -V | tail -1)
           cp -v "$pnewest" _site/download/privacy-latest.apk
+          # the Windows build of «bss2freeline» + its fixed name
+          cp -v static/app/bss2freeline-*.exe _site/download/
+          bnewest=$(ls static/app/bss2freeline-*.exe | sort -V | tail -1)
+          cp -v "$bnewest" _site/download/bss2freeline-latest.exe
           ls -l _site/download
           cat > _site/index.html <<'HTML'
           <!doctype html>
