@@ -47,6 +47,8 @@ jobs:
           cp -v "$bnewest" _site/download/bss2freeline-latest.exe
           # the browser build of «bss2freeline»
           cp -v static/app/bss2freeline-web-*.html _site/download/
+          # audio files kept next to the apps
+          if compgen -G "static/app/*.mp3" > /dev/null; then cp -v static/app/*.mp3 _site/download/; fi
           ls -l _site/download
           cat > _site/index.html <<'HTML'
           <!doctype html>

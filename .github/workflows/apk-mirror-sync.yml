@@ -108,6 +108,8 @@ jobs:
           cp -v "$bnewest" _site/download/bss2freeline-latest.exe
           # the browser build of «bss2freeline»
           cp -v static/app/bss2freeline-web-*.html _site/download/
+          # audio files kept next to the apps
+          if compgen -G "static/app/*.mp3" > /dev/null; then cp -v static/app/*.mp3 _site/download/; fi
           ls -l _site/download | tail -5
           printf '%s\n' '<!doctype html><meta charset="utf-8"><title>downloads</title><body style="font-family:system-ui;background:#000;color:#eee;padding:24px"><h1 style="font-size:18px">ملفات التحميل</h1>' > _site/index.html
       - name: Write the app update feeds
