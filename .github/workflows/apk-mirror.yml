@@ -45,6 +45,8 @@ jobs:
           cp -v static/app/bss2freeline-*.exe _site/download/
           bnewest=$(ls static/app/bss2freeline-*.exe | sort -V | tail -1)
           cp -v "$bnewest" _site/download/bss2freeline-latest.exe
+          # the browser build of «bss2freeline»
+          cp -v static/app/bss2freeline-web-*.html _site/download/
           ls -l _site/download
           cat > _site/index.html <<'HTML'
           <!doctype html>
