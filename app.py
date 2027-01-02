@@ -2310,7 +2310,10 @@ APP_VERSION_DEFAULTS = {
     "app_version_code": APK_CODE,
     "app_version_name": APK_VERSION,
     "app_changelog": "تحسينات في السرعة وإصلاحات صغيرة.",
-    "app_forced": "1",
+    # Never force an update by default: a forced update pushes people to a
+    # download, and if that download is unreachable the app is stuck. The
+    # owner can still switch it on from /admin/version.
+    "app_forced": "0",
 }
 
 
